@@ -29,7 +29,10 @@ import {
   HelpCircle,
   Check,
   AlertCircle,
-  Loader2
+  Loader2,
+  Utensils,
+  BookOpen,
+  FileText
 } from "lucide-react";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
@@ -43,6 +46,17 @@ import {
   GrowthRecord 
 } from "@/lib/growth";
 import { getWhoReferenceCurve, CurvePoint } from "@/lib/whoCurves";
+import { 
+  EyelidRecord, 
+  MealRecord, 
+  saveEyelidRecord, 
+  fetchEyelidRecords, 
+  deleteEyelidRecord, 
+  saveMealRecord, 
+  fetchMealRecords, 
+  deleteMealRecord, 
+  updateMealAiAnalysis 
+} from "@/lib/nutrition";
 import GrowthChart from "./GrowthChart";
 
 type ModuleTab = "overview" | "physical" | "nutrition" | "behavior" | "safety" | "settings";
@@ -88,7 +102,43 @@ export default function DashboardPage() {
     height: "",
     weight: "",
     headCircumference: "",
+    limbSymmetry: "Symmetrical",
+    postureAlignment: "Normal Alignment",
   });
+
+  const [imageFileBase64, setImageFileBase64] = useState<string | null>(null);
+
+  // Nutritional Health Screening States
+  const [eyelidRecords, setEyelidRecords] = useState<EyelidRecord[]>([]);
+  const [mealRecords, setMealRecords] = useState<MealRecord[]>([]);
+  const [loadingNutrition, setLoadingNutrition] = useState(false);
+  const [submittingPallor, setSubmittingPallor] = useState(false);
+  const [submittingMeal, setSubmittingMeal] = useState(false);
+  const [generatingNutritionAi, setGeneratingNutritionAi] = useState(false);
+  const [pallorImageBase64, setPallorImageBase64] = useState<string | null>(null);
+
+  const [mealForm, setMealForm] = useState<{
+    date: string;
+    foodGroups: string[];
+    description: string;
+  }>({
+    date: new Date().toISOString().split("T")[0],
+    foodGroups: [],
+    description: "",
+  });
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setImageFileBase64(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    } else {
+      setImageFileBase64(null);
+    }
+  };
 
   const handleRequestAiAnalysis = async (recordId: string) => {
     if (!sessionUser || !recordId) return;
@@ -101,7 +151,8 @@ export default function DashboardPage() {
           name: sessionUser.childName,
           sex: sessionUser.childGender === "female" ? "female" : "male",
           ageMonths: childAgeMonths,
-          records: growthRecords
+          records: growthRecords,
+          imageBase64: imageFileBase64 || undefined
         })
       });
       
@@ -157,7 +208,9 @@ export default function DashboardPage() {
         measurementDate,
         weightVal,
         heightVal,
-        headCircVal
+        headCircVal,
+        measurementForm.limbSymmetry,
+        measurementForm.postureAlignment
       );
       
       const newRecord: Omit<GrowthRecord, "id"> = {
@@ -168,6 +221,8 @@ export default function DashboardPage() {
         height: heightVal,
         headCircumference: headCircVal,
         headToHeightRatio: metrics.headToHeightRatio,
+        limbSymmetry: measurementForm.limbSymmetry,
+        postureAlignment: measurementForm.postureAlignment,
         bmi: metrics.bmi,
         zScores: {
           wfa: metrics.wfa.zScore,
@@ -207,7 +262,10 @@ export default function DashboardPage() {
           height: "",
           weight: "",
           headCircumference: "",
+          limbSymmetry: "Symmetrical",
+          postureAlignment: "Normal Alignment",
         });
+        setImageFileBase64(null);
       }
     } catch (err) {
       console.error("Error saving growth record:", err);
@@ -234,6 +292,176 @@ export default function DashboardPage() {
     } catch (err) {
       console.error("Error deleting growth record:", err);
       showToastMessage("Failed to delete growth record.", "info");
+    }
+  };
+
+  // Nutritional Screening Handlers
+  const handleSaveEyelidPallor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sessionUser || !pallorImageBase64) {
+      showToastMessage("Please select a lower eyelid conjunctiva photo.", "info");
+      return;
+    }
+
+    setSubmittingPallor(true);
+    try {
+      const res = await fetch("/api/detect-pallor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: pallorImageBase64 })
+      });
+
+      if (!res.ok) throw new Error("Pallor detection failed");
+      const data = await res.json();
+
+      const firebaseUser = auth?.currentUser;
+      if (firebaseUser) {
+        await saveEyelidRecord(firebaseUser.uid, {
+          date: new Date().toISOString(),
+          classification: data.class,
+          confidence: data.confidence,
+        });
+
+        showToastMessage("Eyelid scan saved successfully!", "success");
+
+        // Refresh records
+        const records = await fetchEyelidRecords(firebaseUser.uid);
+        setEyelidRecords(records);
+        setPallorImageBase64(null);
+
+        // Clear file input
+        const fileInput = document.getElementById("eyelid-file-input") as HTMLInputElement;
+        if (fileInput) fileInput.value = "";
+      }
+    } catch (err) {
+      console.error("Error saving eyelid record:", err);
+      showToastMessage("Failed to analyze eyelid photo.", "info");
+    } finally {
+      setSubmittingPallor(false);
+    }
+  };
+
+  const handleDeleteEyelid = async (recordId: string) => {
+    if (!sessionUser) return;
+    const confirm = window.confirm("Delete this eyelid scan record?");
+    if (!confirm) return;
+
+    try {
+      const firebaseUser = auth?.currentUser;
+      if (firebaseUser) {
+        await deleteEyelidRecord(firebaseUser.uid, recordId);
+        showToastMessage("Eyelid record deleted.", "success");
+        const records = await fetchEyelidRecords(firebaseUser.uid);
+        setEyelidRecords(records);
+      }
+    } catch (err) {
+      console.error(err);
+      showToastMessage("Failed to delete record.", "info");
+    }
+  };
+
+  const handleSaveMealLog = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sessionUser) return;
+
+    if (mealForm.foodGroups.length === 0) {
+      showToastMessage("Please check at least one food group.", "info");
+      return;
+    }
+
+    setSubmittingMeal(true);
+    try {
+      const firebaseUser = auth?.currentUser;
+      if (firebaseUser) {
+        await saveMealRecord(firebaseUser.uid, {
+          date: new Date(mealForm.date).toISOString(),
+          foodGroups: mealForm.foodGroups,
+          description: mealForm.description,
+          diversityScore: mealForm.foodGroups.length,
+        });
+
+        showToastMessage("Daily meal log saved successfully!", "success");
+
+        // Refresh
+        const records = await fetchMealRecords(firebaseUser.uid);
+        setMealRecords(records);
+
+        // Reset
+        setMealForm({
+          date: new Date().toISOString().split("T")[0],
+          foodGroups: [],
+          description: "",
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      showToastMessage("Failed to save meal log.", "info");
+    } finally {
+      setSubmittingMeal(false);
+    }
+  };
+
+  const handleDeleteMeal = async (recordId: string) => {
+    if (!sessionUser) return;
+    const confirm = window.confirm("Delete this meal log?");
+    if (!confirm) return;
+
+    try {
+      const firebaseUser = auth?.currentUser;
+      if (firebaseUser) {
+        await deleteMealRecord(firebaseUser.uid, recordId);
+        showToastMessage("Meal log deleted.", "success");
+        const records = await fetchMealRecords(firebaseUser.uid);
+        setMealRecords(records);
+      }
+    } catch (err) {
+      console.error(err);
+      showToastMessage("Failed to delete record.", "info");
+    }
+  };
+
+  const handleRequestNutritionAi = async (mealRecordId: string) => {
+    if (!sessionUser || !mealRecordId) return;
+    setGeneratingNutritionAi(true);
+
+    try {
+      const res = await fetch("/api/analyze-nutrition", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: sessionUser.childName,
+          sex: sessionUser.childGender === "female" ? "female" : "male",
+          ageMonths: childAgeMonths,
+          growthRecords,
+          mealRecords,
+          eyelidRecords
+        })
+      });
+
+      if (!res.ok) throw new Error("Nutrition AI failed");
+      const analysisData = await res.json();
+
+      const firebaseUser = auth?.currentUser;
+      if (firebaseUser) {
+        await updateMealAiAnalysis(firebaseUser.uid, mealRecordId, {
+          summary: analysisData.summary,
+          status: analysisData.status,
+          recommendations: analysisData.recommendations,
+          recipes: analysisData.recipes,
+          timestamp: analysisData.timestamp,
+          model: analysisData.model
+        });
+
+        showToastMessage("AI Nutrition assessment completed!", "success");
+
+        const records = await fetchMealRecords(firebaseUser.uid);
+        setMealRecords(records);
+      }
+    } catch (err) {
+      console.error(err);
+      showToastMessage("Failed to retrieve AI nutrition assessment.", "info");
+    } finally {
+      setGeneratingNutritionAi(false);
     }
   };
 
@@ -338,6 +566,14 @@ export default function DashboardPage() {
           const records = await fetchGrowthRecords(firebaseUser.uid);
           setGrowthRecords(records);
           setLoadingRecords(false);
+
+          // Fetch Nutrition Records
+          setLoadingNutrition(true);
+          const eyelids = await fetchEyelidRecords(firebaseUser.uid);
+          const meals = await fetchMealRecords(firebaseUser.uid);
+          setEyelidRecords(eyelids);
+          setMealRecords(meals);
+          setLoadingNutrition(false);
 
           // Load reference curves
           const gender = userData.childGender === "female" ? "female" : "male";
@@ -971,6 +1207,52 @@ export default function DashboardPage() {
                         />
                       </div>
 
+                      <div className="form-group">
+                        <label className="form-label">Limb Symmetry</label>
+                        <select 
+                          className="form-input" 
+                          value={measurementForm.limbSymmetry}
+                          onChange={(e) => setMeasurementForm({...measurementForm, limbSymmetry: e.target.value})}
+                          required
+                        >
+                          <option value="Symmetrical">Symmetrical (Normal)</option>
+                          <option value="Left Arm/Leg Asymmetry">Left Arm/Leg Asymmetry</option>
+                          <option value="Right Arm/Leg Asymmetry">Right Arm/Leg Asymmetry</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">Posture Alignment</label>
+                        <select 
+                          className="form-input" 
+                          value={measurementForm.postureAlignment}
+                          onChange={(e) => setMeasurementForm({...measurementForm, postureAlignment: e.target.value})}
+                          required
+                        >
+                          <option value="Normal Alignment">Normal Alignment</option>
+                          <option value="Shoulder Tilt">Shoulder Tilt / Uneven</option>
+                          <option value="Pelvic Tilt">Pelvic Tilt / Uneven</option>
+                          <option value="Forward Head Posture">Forward Head Posture</option>
+                          <option value="Slight Spine Curvature">Slight Spine Curvature</option>
+                        </select>
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">Standing Photo (Optional - visual AI check)</label>
+                        <input 
+                          type="file" 
+                          className="form-input" 
+                          accept="image/*"
+                          onChange={handleImageChange}
+                          style={{ padding: "0.4rem 0.6rem" }}
+                        />
+                        {imageFileBase64 && (
+                          <span style={{ fontSize: "0.75rem", color: "var(--success)", marginTop: "4px", display: "block" }}>
+                            ✓ Photo loaded for visual AI review
+                          </span>
+                        )}
+                      </div>
+
                       <button 
                         type="submit" 
                         className="btn btn-primary" 
@@ -1164,6 +1446,8 @@ export default function DashboardPage() {
                           <th style={{ padding: "0.75rem 1rem" }}>Head Circ.</th>
                           <th style={{ padding: "0.75rem 1rem" }}>Head/Height</th>
                           <th style={{ padding: "0.75rem 1rem" }}>Wasting Index</th>
+                          <th style={{ padding: "0.75rem 1rem" }}>Symmetry</th>
+                          <th style={{ padding: "0.75rem 1rem" }}>Posture</th>
                           <th style={{ padding: "0.75rem 1rem" }}>Action</th>
                         </tr>
                       </thead>
@@ -1229,6 +1513,8 @@ export default function DashboardPage() {
                                     <span style={{ color: "var(--text-dim)" }}>--</span>
                                   )}
                                 </td>
+                                <td style={{ padding: "0.75rem 1rem" }}>{rec.limbSymmetry ?? "Symmetrical"}</td>
+                                <td style={{ padding: "0.75rem 1rem" }}>{rec.postureAlignment ?? "Normal"}</td>
                                 <td style={{ padding: "0.75rem 1rem" }}>
                                   <button
                                     onClick={() => rec.id && handleDeleteRecord(rec.id)}
@@ -1252,39 +1538,465 @@ export default function DashboardPage() {
 
           {/* TAB 3: MODULE 2 NUTRITION */}
           {activeTab === "nutrition" && (
-            <div className="glass-panel" style={{ borderRadius: "18px", padding: "2rem" }} id="view-content-nutrition">
-              <div className="module-empty-state">
-                <div className="empty-state-icon-box">
-                  <Heart size={36} />
-                </div>
-                <h3 className="empty-state-title">Nutritional Health Screening</h3>
-                <p className="empty-state-description">
-                  Once active, this module processes close-up facial features and arm segments to spot micro-nutritional deficiencies and acute malnutrition (using Mid-Upper Arm Circumference) without blood tests.
-                </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }} id="view-content-nutrition">
+              
+              {/* Nutritional Dashboard Indicators */}
+              <div className="glass-panel" style={{ borderRadius: "16px", padding: "1.5rem" }}>
+                <h3 style={{ fontSize: "1.15rem", fontWeight: "700", marginBottom: "1rem" }}>Nutritional Screening Overview</h3>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
+                  
+                  {/* Indicator 1: Anaemia Risk */}
+                  <div style={{ background: "rgba(255,255,255,0.02)", padding: "1rem", borderRadius: "10px", border: "1px solid var(--border-light)" }}>
+                    <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: "500" }}>Skin Pallor (Anemia Risk)</span>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem", marginTop: "0.35rem" }}>
+                      {eyelidRecords.length > 0 ? (
+                        <>
+                          <span style={{ 
+                            fontSize: "1.2rem", 
+                            fontWeight: "bold", 
+                            color: eyelidRecords[eyelidRecords.length - 1].classification === "Pale_Conjuctiva" ? "var(--danger)" : "var(--success)" 
+                          }}>
+                            {eyelidRecords[eyelidRecords.length - 1].classification === "Pale_Conjuctiva" ? "Pale Conjunctiva (Risk)" : "Normal Conjunctiva"}
+                          </span>
+                          <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                            Conf: {(eyelidRecords[eyelidRecords.length - 1].confidence * 100).toFixed(0)}%
+                          </span>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: "1.2rem", fontWeight: "bold", color: "var(--text-dim)" }}>No Scans Yet</span>
+                      )}
+                    </div>
+                    <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
+                      Roboflow scans the inner lower eyelid for pallor to identify potential iron-deficiency anemia risks.
+                    </p>
+                  </div>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", width: "100%", maxWidth: "450px", textAlign: "left", background: "rgba(255,255,255,0.02)", padding: "1rem", borderRadius: "12px", border: "1px solid var(--border-light)" }}>
-                  <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "0.05em" }}>Expected Features:</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Lower eyelid conjunctiva segmentation & LAB color space pallor analysis (Anaemia)</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Eyelid and cheek swelling indicators for Kwashiorkor Oedema</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Dual-angle MUAC arm segmentation with A4 calibration reference</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Food photo recognition + USDA Food API nutritional cross-referencing</div>
-                </div>
+                  {/* Indicator 2: Dietary Diversity */}
+                  <div style={{ background: "rgba(255,255,255,0.02)", padding: "1rem", borderRadius: "10px", border: "1px solid var(--border-light)" }}>
+                    <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: "500" }}>Dietary Diversity Score</span>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem", marginTop: "0.35rem" }}>
+                      {mealRecords.length > 0 ? (
+                        <>
+                          <span style={{ 
+                            fontSize: "1.2rem", 
+                            fontWeight: "bold", 
+                            color: mealRecords[mealRecords.length - 1].diversityScore >= 5 ? "var(--success)" : "var(--warning)" 
+                          }}>
+                            {mealRecords[mealRecords.length - 1].diversityScore}/8 Groups
+                          </span>
+                          <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                            {mealRecords[mealRecords.length - 1].diversityScore >= 5 ? "WHO Adequate" : "Needs Diversity"}
+                          </span>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: "1.2rem", fontWeight: "bold", color: "var(--text-dim)" }}>No Logs Yet</span>
+                      )}
+                    </div>
+                    <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
+                      WHO recommends toddlers consume at least 5 out of 8 standard food groups daily.
+                    </p>
+                  </div>
 
-                <div className="tech-pill-container">
-                  <span className="tech-pill">MediaPipe Face Mesh (468 landmarks)</span>
-                  <span className="tech-pill">Mask R-CNN Segmentation</span>
-                  <span className="tech-pill">Food-101 Classifier</span>
-                  <span className="tech-pill">USDA API</span>
-                </div>
+                  {/* Indicator 3: Cross-Module Warning */}
+                  <div style={{ 
+                    background: mealRecords.length > 0 && mealRecords[mealRecords.length - 1].aiAnalysis?.status === "Malnutrition Warning" ? "rgba(239,68,68,0.05)" : "rgba(255,255,255,0.02)", 
+                    padding: "1rem", 
+                    borderRadius: "10px", 
+                    border: mealRecords.length > 0 && mealRecords[mealRecords.length - 1].aiAnalysis?.status === "Malnutrition Warning" ? "1px solid rgba(239,68,68,0.2)" : "1px solid var(--border-light)" 
+                  }}>
+                    <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", fontWeight: "500" }}>Combined Malnutrition Alert</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.35rem" }}>
+                      <AlertTriangle 
+                        size={18} 
+                        style={{ 
+                          color: mealRecords.length > 0 && mealRecords[mealRecords.length - 1].aiAnalysis?.status === "Malnutrition Warning" ? "var(--danger)" : "var(--text-dim)" 
+                        }} 
+                      />
+                      <span style={{ 
+                        fontSize: "1.2rem", 
+                        fontWeight: "bold", 
+                        color: mealRecords.length > 0 
+                          ? (mealRecords[mealRecords.length - 1].aiAnalysis?.status === "Malnutrition Warning" ? "var(--danger)" : "var(--success)") 
+                          : "var(--text-dim)" 
+                      }}>
+                        {mealRecords.length > 0 
+                          ? (mealRecords[mealRecords.length - 1].aiAnalysis?.status ?? "Normal") 
+                          : "No Reviews"}
+                      </span>
+                    </div>
+                    <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
+                      Cross-references poor physical growth from Module 1 with micro-nutrient gaps and pallor flags.
+                    </p>
+                  </div>
 
-                <button 
-                  className="btn btn-primary"
-                  onClick={() => showToastMessage("Module 2 meal recognition will be implemented in subsequent phases.", "info")}
-                  style={{ marginTop: "1rem" }}
-                >
-                  <Play size={16} /> Log Toddler's Meal
-                </button>
+                </div>
               </div>
+
+              {/* Two Column Grid */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2rem" }}>
+                
+                {/* Left Column: Forms and Scanners */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+                  
+                  {/* Card 1: Eyelid Pallor Scanner */}
+                  <div className="glass-panel" style={{ borderRadius: "16px", padding: "1.5rem" }}>
+                    <h3 style={{ fontSize: "1.1rem", fontWeight: "700", marginBottom: "0.25rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <Camera size={18} style={{ color: "var(--primary)" }} />
+                      Eyelid Pallor Scanner (Anaemia)
+                    </h3>
+                    <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "1rem" }}>
+                      Upload a close-up photo of the child's inner lower eyelid. The serverless AI will detect skin pallor coordinates.
+                    </p>
+
+                    <form onSubmit={handleSaveEyelidPallor} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                      <div className="form-group">
+                        <label className="form-label">Eyelid Photo (Conjunctiva)</label>
+                        <input 
+                          type="file" 
+                          id="eyelid-file-input"
+                          className="form-input" 
+                          accept="image/*"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => setPallorImageBase64(reader.result as string);
+                              reader.readAsDataURL(file);
+                            } else {
+                              setPallorImageBase64(null);
+                            }
+                          }}
+                          required
+                          style={{ padding: "0.4rem 0.6rem" }}
+                        />
+                        {pallorImageBase64 && (
+                          <div style={{ marginTop: "0.75rem", textAlign: "center" }}>
+                            <img 
+                              src={pallorImageBase64} 
+                              alt="Eyelid preview" 
+                              style={{ maxHeight: "150px", borderRadius: "8px", border: "1px solid var(--border-light)" }} 
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <button 
+                        type="submit" 
+                        className="btn btn-primary" 
+                        style={{ width: "100%" }}
+                        disabled={submittingPallor}
+                      >
+                        {submittingPallor ? (
+                          <>
+                            <Loader2 className="animate-spin" size={16} /> Running Roboflow Scanner...
+                          </>
+                        ) : (
+                          <>
+                            <Activity size={16} /> Scan Eyelid Pallor
+                          </>
+                        )}
+                      </button>
+                    </form>
+
+                    {/* Eyelid Scan History list */}
+                    {eyelidRecords.length > 0 && (
+                      <div style={{ marginTop: "1.5rem", borderTop: "1px solid var(--border-light)", paddingTop: "1rem" }}>
+                        <h4 style={{ fontSize: "0.85rem", fontWeight: "600", marginBottom: "0.75rem", color: "var(--text-muted)" }}>Recent Scan Logs</h4>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", maxHeight: "150px", overflowY: "auto" }}>
+                          {[...eyelidRecords].reverse().map((rec) => (
+                            <div key={rec.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(255,255,255,0.01)", padding: "0.5rem 0.75rem", borderRadius: "8px", border: "1px solid var(--border-light)", fontSize: "0.8rem" }}>
+                              <div>
+                                <span style={{ 
+                                  fontWeight: "600", 
+                                  color: rec.classification === "Pale_Conjuctiva" ? "var(--danger)" : "var(--success)" 
+                                }}>
+                                  {rec.classification === "Pale_Conjuctiva" ? "Pale Conjunctiva" : "Normal Conjunctiva"}
+                                </span>
+                                <span style={{ color: "var(--text-muted)", marginLeft: "0.5rem" }}>
+                                  ({(rec.confidence * 100).toFixed(0)}% conf)
+                                </span>
+                                <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "2px" }}>
+                                  {new Date(rec.date).toLocaleDateString()}
+                                </div>
+                              </div>
+                              <button 
+                                onClick={() => rec.id && handleDeleteEyelid(rec.id)}
+                                className="btn" 
+                                style={{ padding: "0.25rem", color: "var(--danger)" }}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Card 2: Daily Meal Logger */}
+                  <div className="glass-panel" style={{ borderRadius: "16px", padding: "1.5rem" }}>
+                    <h3 style={{ fontSize: "1.1rem", fontWeight: "700", marginBottom: "0.25rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <Utensils size={18} style={{ color: "var(--secondary)" }} />
+                      WHO Dietary Diversity Logger
+                    </h3>
+                    <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "1rem" }}>
+                      Check off the food groups included in your toddler's meals today.
+                    </p>
+
+                    <form onSubmit={handleSaveMealLog} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                      <div className="form-group">
+                        <label className="form-label">Log Date</label>
+                        <input 
+                          type="date" 
+                          className="form-input" 
+                          value={mealForm.date}
+                          onChange={(e) => setMealForm({ ...mealForm, date: e.target.value })}
+                          max={new Date().toISOString().split("T")[0]}
+                          required
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label" style={{ marginBottom: "0.5rem" }}>WHO Food Groups Checklist (Min. 5 required)</label>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", maxHeight: "200px", overflowY: "auto", background: "rgba(0,0,0,0.15)", padding: "0.75rem", borderRadius: "8px", border: "1px solid var(--border-light)" }}>
+                          {[
+                            "Breastmilk",
+                            "Grains, roots and tubers (oats, rice, sweet potato)",
+                            "Legumes, nuts and seeds (lentils, beans, peanut butter)",
+                            "Dairy products (milk, yogurt, cheese)",
+                            "Flesh foods (poultry, red meat, fish)",
+                            "Eggs",
+                            "Vitamin A-rich fruits/vegetables (carrot, pumpkin, mango)",
+                            "Other fruits and vegetables (apple, banana, broccoli)"
+                          ].map((group) => {
+                            const isChecked = mealForm.foodGroups.includes(group);
+                            return (
+                              <label key={group} style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.82rem", cursor: "pointer" }}>
+                                <input 
+                                  type="checkbox" 
+                                  checked={isChecked}
+                                  onChange={() => {
+                                    const updated = isChecked
+                                      ? mealForm.foodGroups.filter((g) => g !== group)
+                                      : [...mealForm.foodGroups, group];
+                                    setMealForm({ ...mealForm, foodGroups: updated });
+                                  }}
+                                />
+                                <span style={{ color: isChecked ? "var(--text-main)" : "var(--text-muted)" }}>{group}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="form-group">
+                        <label className="form-label">Meal Description & Ingredients</label>
+                        <textarea 
+                          className="form-input" 
+                          rows={2}
+                          placeholder="e.g. Oatmeal with banana slices and milk for breakfast; scrambled egg with spinach for lunch."
+                          value={mealForm.description}
+                          onChange={(e) => setMealForm({ ...mealForm, description: e.target.value })}
+                          required
+                          style={{ resize: "none", padding: "0.5rem" }}
+                        />
+                      </div>
+
+                      <button 
+                        type="submit" 
+                        className="btn btn-secondary" 
+                        style={{ width: "100%" }}
+                        disabled={submittingMeal}
+                      >
+                        {submittingMeal ? (
+                          <>
+                            <Loader2 className="animate-spin" size={16} /> Saving Log...
+                          </>
+                        ) : (
+                          <>
+                            <Plus size={16} /> Save Daily Meal Log
+                          </>
+                        )}
+                      </button>
+                    </form>
+
+                    {/* Meal Log history list */}
+                    {mealRecords.length > 0 && (
+                      <div style={{ marginTop: "1.5rem", borderTop: "1px solid var(--border-light)", paddingTop: "1rem" }}>
+                        <h4 style={{ fontSize: "0.85rem", fontWeight: "600", marginBottom: "0.75rem", color: "var(--text-muted)" }}>Recent Meal Logs</h4>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", maxHeight: "150px", overflowY: "auto" }}>
+                          {[...mealRecords].reverse().map((rec) => (
+                            <div key={rec.id} style={{ background: "rgba(255,255,255,0.01)", padding: "0.5rem 0.75rem", borderRadius: "8px", border: "1px solid var(--border-light)", fontSize: "0.8rem" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                                <span style={{ fontWeight: "600" }}>{new Date(rec.date).toLocaleDateString()}</span>
+                                <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                                  <span style={{ 
+                                    padding: "0.15rem 0.4rem", 
+                                    borderRadius: "6px", 
+                                    fontSize: "0.7rem", 
+                                    fontWeight: "600",
+                                    background: rec.diversityScore >= 5 ? "rgba(16,185,129,0.1)" : "rgba(245,158,11,0.1)",
+                                    color: rec.diversityScore >= 5 ? "var(--success)" : "var(--warning)"
+                                  }}>
+                                    Diversity: {rec.diversityScore}/8
+                                  </span>
+                                  <button 
+                                    onClick={() => rec.id && handleDeleteMeal(rec.id)}
+                                    className="btn" 
+                                    style={{ padding: "0.25rem", color: "var(--danger)" }}
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                              <p style={{ color: "var(--text-muted)", fontSize: "0.75rem", margin: "0" }}>
+                                {rec.description}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  </div>
+
+                </div>
+
+                {/* Right Column: AI Nutrition Coach */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+                  
+                  {/* Card 3: AI Nutrition Coach & Meal Advisor */}
+                  <div className="glass-panel" style={{ borderRadius: "16px", padding: "1.5rem", border: "1px solid rgba(255,255,255,0.05)", background: "linear-gradient(135deg, rgba(255,255,255,0.02) 0%, rgba(255,255,255,0.01) 100%)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+                      <h3 style={{ fontSize: "1.1rem", fontWeight: "700", display: "flex", alignItems: "center", gap: "0.5rem", margin: "0" }}>
+                        <Sparkles size={18} style={{ color: "var(--primary)" }} />
+                        AI Pediatric Nutrition Coach
+                      </h3>
+                      {mealRecords.length > 0 && (
+                        <button
+                          className="btn btn-primary"
+                          style={{ padding: "0.4rem 0.75rem", fontSize: "0.75rem", borderRadius: "8px" }}
+                          onClick={() => handleRequestNutritionAi(mealRecords[mealRecords.length - 1].id!)}
+                          disabled={generatingNutritionAi}
+                        >
+                          {generatingNutritionAi ? (
+                            <>
+                              <Loader2 className="animate-spin" size={12} /> Analyzing...
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles size={12} /> Request Assessment
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    {mealRecords.length === 0 ? (
+                      <div style={{ padding: "2rem 1rem", textAlign: "center", color: "var(--text-muted)", fontSize: "0.85rem" }}>
+                        Please log at least one day's meal list on the left to trigger the AI Nutrition Coach review.
+                      </div>
+                    ) : (
+                      (() => {
+                        const latestMealWithAi = [...mealRecords]
+                          .reverse()
+                          .find((rec) => rec.aiAnalysis !== undefined);
+                        
+                        if (!latestMealWithAi || !latestMealWithAi.aiAnalysis) {
+                          return (
+                            <div style={{ padding: "2rem 1rem", textAlign: "center", color: "var(--text-muted)", fontSize: "0.85rem" }}>
+                              <p style={{ marginBottom: "1rem" }}>Daily logs are saved. Ready to run the micro-nutritional cross-reference check!</p>
+                              <button
+                                className="btn btn-primary"
+                                style={{ margin: "0 auto" }}
+                                onClick={() => handleRequestNutritionAi(mealRecords[mealRecords.length - 1].id!)}
+                                disabled={generatingNutritionAi}
+                              >
+                                {generatingNutritionAi ? (
+                                  <>
+                                    <Loader2 className="animate-spin" size={16} /> Running AI Cross-Referencing...
+                                  </>
+                                ) : (
+                                  <>
+                                    <Sparkles size={16} /> Run AI Nutrition Advisor
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        const ai = latestMealWithAi.aiAnalysis;
+                        const statusColor = ai.status === "Healthy Diet" 
+                          ? "var(--success)" 
+                          : (ai.status === "Monitor Deficiencies" ? "var(--warning)" : "var(--danger)");
+
+                        return (
+                          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+                            
+                            {/* Status and Timestamp Banner */}
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(255,255,255,0.02)", padding: "0.75rem 1rem", borderRadius: "10px", borderLeft: `4px solid ${statusColor}` }}>
+                              <div>
+                                <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block" }}>Dietary Condition</span>
+                                <span style={{ fontSize: "1rem", fontWeight: "700", color: statusColor }}>{ai.status}</span>
+                              </div>
+                              <div style={{ textAlign: "right" }}>
+                                <span style={{ fontSize: "0.7rem", color: "var(--text-muted)", display: "block" }}>Reviewed Via</span>
+                                <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", fontWeight: "500" }}>{ai.model}</span>
+                              </div>
+                            </div>
+
+                            {/* Summary Text */}
+                            <div>
+                              <h4 style={{ fontSize: "0.85rem", fontWeight: "600", color: "var(--text-muted)", marginBottom: "0.35rem" }}>Clinical Review</h4>
+                              <p style={{ fontSize: "0.85rem", lineHeight: "1.45", color: "var(--text-main)", margin: "0" }}>
+                                {ai.summary}
+                              </p>
+                            </div>
+
+                            {/* Recommendations list */}
+                            <div>
+                              <h4 style={{ fontSize: "0.85rem", fontWeight: "600", color: "var(--text-muted)", marginBottom: "0.5rem" }}>Actionable Guidelines</h4>
+                              <ul style={{ display: "flex", flexDirection: "column", gap: "0.4rem", paddingLeft: "1.2rem", margin: "0", fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                                {ai.recommendations.map((rec, i) => (
+                                  <li key={i} style={{ lineHeight: "1.4" }}>{rec}</li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            {/* Recommended Toddler Recipes */}
+                            {ai.recipes && ai.recipes.length > 0 && (
+                              <div style={{ borderTop: "1px solid var(--border-light)", paddingTop: "1rem" }}>
+                                <h4 style={{ fontSize: "0.85rem", fontWeight: "600", color: "var(--text-muted)", marginBottom: "0.75rem", display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                                  <BookOpen size={14} style={{ color: "var(--primary)" }} />
+                                  Deficiency-Correcting Toddler Recipes
+                                </h4>
+                                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                                  {ai.recipes.map((recipe, index) => (
+                                    <div key={index} style={{ background: "rgba(255,255,255,0.02)", padding: "0.75rem", borderRadius: "8px", border: "1px solid var(--border-light)" }}>
+                                      <span style={{ fontSize: "0.82rem", fontWeight: "700", color: "var(--primary)", display: "block" }}>{recipe.name}</span>
+                                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "block", marginTop: "2px" }}>
+                                        <strong>Ingredients:</strong> {recipe.ingredients}
+                                      </span>
+                                      <p style={{ fontSize: "0.75rem", color: "var(--text-main)", marginTop: "4px", marginBottom: "0", lineHeight: "1.35" }}>
+                                        <strong>Steps:</strong> {recipe.instructions}
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                          </div>
+                        );
+                      })()
+                    )}
+                  </div>
+
+                </div>
+
+              </div>
+
             </div>
           )}
 

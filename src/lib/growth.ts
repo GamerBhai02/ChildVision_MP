@@ -12,6 +12,8 @@ export interface GrowthRecord {
   headCircumference?: number; // cm
   headToHeightRatio?: number; // Head-to-height ratio (proportion detail)
   bmi: number;
+  limbSymmetry?: string;      // "Symmetrical" | "Asymmetry Detected"
+  postureAlignment?: string;  // "Normal Alignment" | "Shoulder/Pelvic Tilt" etc.
   zScores: {
     wfa: number; // weight-for-age
     hfa: number; // height-for-age
@@ -42,6 +44,21 @@ export interface GrowthRecord {
   };
 }
 
+// Recursive helper to clean undefined values before saving to Firestore
+export const cleanUndefinedValues = (obj: any): any => {
+  if (Array.isArray(obj)) {
+    return obj.map(cleanUndefinedValues);
+  } else if (obj !== null && typeof obj === "object") {
+    return Object.entries(obj).reduce((acc: any, [key, val]) => {
+      if (val !== undefined) {
+        acc[key] = cleanUndefinedValues(val);
+      }
+      return acc;
+    }, {});
+  }
+  return obj;
+};
+
 // Calculates WHO Z-scores, percentiles, and classifications including body proportions
 export const calculateGrowthMetrics = async (
   sex: "male" | "female",
@@ -49,7 +66,9 @@ export const calculateGrowthMetrics = async (
   dateOfMeasurement: Date,
   weight: number,
   height: number,
-  headCircumference?: number
+  headCircumference?: number,
+  limbSymmetry?: string,
+  postureAlignment?: string
 ) => {
   const result = await calculateAll({
     sex,
@@ -114,6 +133,8 @@ export const calculateGrowthMetrics = async (
     } : undefined,
     bmi: weight / Math.pow(height / 100, 2),
     headToHeightRatio: headCircumference ? headCircumference / height : undefined,
+    limbSymmetry,
+    postureAlignment,
   };
 };
 
@@ -121,7 +142,9 @@ export const calculateGrowthMetrics = async (
 export const saveGrowthRecord = async (userId: string, record: Omit<GrowthRecord, "id">) => {
   if (!db) throw new Error("Database not initialized");
   const colRef = collection(db, "users", userId, "growth_records");
-  const docRef = await addDoc(colRef, record);
+  // Clean undefined fields before uploading
+  const cleaned = cleanUndefinedValues(record);
+  const docRef = await addDoc(colRef, cleaned);
   return docRef.id;
 };
 
@@ -156,5 +179,6 @@ export const updateRecordAiAnalysis = async (
 ) => {
   if (!db) throw new Error("Database not initialized");
   const docRef = doc(db, "users", userId, "growth_records", recordId);
-  await updateDoc(docRef, { aiAnalysis });
+  const cleaned = cleanUndefinedValues({ aiAnalysis });
+  await updateDoc(docRef, cleaned);
 };

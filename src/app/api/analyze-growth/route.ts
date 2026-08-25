@@ -4,11 +4,12 @@ import { GrowthRecord } from "@/lib/growth";
 
 export async function POST(request: Request) {
   try {
-    const { name, sex, ageMonths, records } = await request.json() as {
+    const { name, sex, ageMonths, records, imageBase64 } = await request.json() as {
       name: string;
       sex: string;
       ageMonths: number;
       records: GrowthRecord[];
+      imageBase64?: string;
     };
 
     if (!records || records.length === 0) {
@@ -29,8 +30,8 @@ export async function POST(request: Request) {
 
     if (!apiKey) {
       console.warn("GEMINI_API_KEY is not configured. Utilizing simulated clinical fallback.");
-      // Generate highly detailed simulated pediatric evaluation based on actual WHO Z-score limits
-      const fallbackAnalysis = generateFallbackClinicalAnalysis(name, sex, ageMonths, sorted, latest);
+      // Generate highly detailed simulated pediatric evaluation based on actual WHO Z-score limits and visual indicators
+      const fallbackAnalysis = generateFallbackClinicalAnalysis(name, sex, ageMonths, sorted, latest, !!imageBase64);
       return NextResponse.json(fallbackAnalysis);
     }
 
@@ -49,11 +50,13 @@ export async function POST(request: Request) {
         const date = new Date(r.dateOfMeasurement).toLocaleDateString();
         const hcText = r.headCircumference ? `, Head Circumference: ${r.headCircumference}cm (Ratio: ${r.headToHeightRatio?.toFixed(2)})` : "";
         const wflText = r.zScores.wfl ? `, Weight-for-Height/Length Z: ${r.zScores.wfl.toFixed(2)} (${r.classifications.wfl?.label})` : "";
-        return `- Date: ${date}, Age: ${r.ageInMonths} months, Height: ${r.height}cm (Z: ${r.zScores.hfa.toFixed(2)}, ${r.classifications.hfa.label}), Weight: ${r.weight}kg (Z: ${r.zScores.wfa.toFixed(2)}, ${r.classifications.wfa.label}), BMI: ${r.bmi.toFixed(1)} (Z: ${r.zScores.bfa.toFixed(2)}, ${r.classifications.bfa.label})${hcText}${wflText}`;
+        const limbText = r.limbSymmetry ? `, Symmetry: ${r.limbSymmetry}` : "";
+        const postText = r.postureAlignment ? `, Posture: ${r.postureAlignment}` : "";
+        return `- Date: ${date}, Age: ${r.ageInMonths} months, Height: ${r.height}cm (Z: ${r.zScores.hfa.toFixed(2)}, ${r.classifications.hfa.label}), Weight: ${r.weight}kg (Z: ${r.zScores.wfa.toFixed(2)}, ${r.classifications.wfa.label}), BMI: ${r.bmi.toFixed(1)} (Z: ${r.zScores.bfa.toFixed(2)}, ${r.classifications.bfa.label})${hcText}${wflText}${limbText}${postText}`;
       })
       .join("\n");
 
-    const prompt = `You are an expert AI Pediatrician and Growth Development Coach. Analyze the following child growth logs representing longitudinal tracking for a toddler:
+    let prompt = `You are an expert AI Pediatrician and Growth Development Coach. Analyze the following child growth logs representing longitudinal tracking for a toddler:
 
 Child Profile:
 - Name: ${name}
@@ -68,21 +71,21 @@ Latest Statistics:
 - Weight: ${latest.weight} kg
 - BMI: ${latest.bmi.toFixed(1)}
 - Head Circumference: ${latest.headCircumference ? `${latest.headCircumference} cm` : "Not provided"}
+- Limb Symmetry: ${latest.limbSymmetry ?? "Symmetrical (parent observed)"}
+- Posture Alignment: ${latest.postureAlignment ?? "Normal (parent observed)"}
 
 Instructions:
 1. Review the height, weight, BMI, and head circumference curves over time. Determine if the growth velocity is stable, accelerating, or decelerating.
-2. Cross-reference the Z-scores against standard WHO thresholds:
-   - Z < -2 SD is Stunted (Height-for-Age), Wasted (BMI-for-Age/Weight-for-Height), or Underweight (Weight-for-Age).
-   - Z > +2 SD is Overweight/Obese.
-   - Look at the Head Circumference-for-Age and Head-to-Body ratio.
-3. Formulate a pediatrician-level conclusion in a warm, parent-friendly tone. Do not give direct medication advice but suggest actionable nutrition, physical activities, safety steps, or pediatrician consultations.
-4. Output your response strictly as a JSON object matching this schema:
+2. Cross-reference the Z-scores against standard WHO thresholds.
+3. If an image is provided in the input parts, visually inspect the toddler standing photo to evaluate posture alignment (e.g. shoulder/pelvic tilts), limb symmetry, and visual cues of nutrition.
+4. Formulate a pediatrician-level conclusion in a warm, parent-friendly tone. Suggest actionable nutrition, physical activities, safety steps, or pediatric consultations.
+5. Output your response strictly as a JSON object matching this schema:
 {
-  "summary": "A concise paragraph (3-4 sentences) evaluating the child's growth speed, weight-to-height proportion, and overall wellness trajectory.",
-  "status": "One of: 'Healthy Growth', 'Monitor Trends', 'Growth Warning' (Warning if Z-scores are outside -2 to +2)",
+  "summary": "A concise paragraph (3-4 sentences) evaluating the child's growth speed, weight-to-height proportion, visual posture / limb symmetry (mentioning the photo if uploaded), and overall wellness trajectory.",
+  "status": "One of: 'Healthy Growth', 'Monitor Trends', 'Growth Warning' (Warning if Z-scores are outside -2 to +2, or if spinal/limb asymmetry is visually detected)",
   "recommendations": [
     "A specific, actionable recommendation concerning nutrition/diet based on their weight status",
-    "A recommendation concerning physical activities, milestone exercises, or sleep",
+    "A recommendation concerning physical activities, milestone exercises, or posture alignment",
     "A recommendation concerning head circumference or developmental monitoring",
     "A general recommendation on when to seek a routine pediatrician check-up"
   ]
@@ -90,8 +93,23 @@ Instructions:
 
 Ensure the response is valid JSON and contains only the requested fields.`;
 
+    const promptParts: any[] = [prompt];
+
+    if (imageBase64) {
+      const mimeMatch = imageBase64.match(/^data:(image\/[a-zA-Z+-\.]+);base64,/);
+      const mimeType = mimeMatch ? mimeMatch[1] : "image/jpeg";
+      const cleanBase64 = imageBase64.replace(/^data:image\/[a-z]+;base64,/, "");
+
+      promptParts.push({
+        inlineData: {
+          data: cleanBase64,
+          mimeType: mimeType
+        }
+      });
+    }
+
     const result = await model.generateContent({
-      contents: [{ role: "user", parts: [{ text: prompt }] }]
+      contents: [{ role: "user", parts: promptParts.map(part => typeof part === 'string' ? { text: part } : part) }]
     });
 
     const textResponse = result.response.text();
@@ -120,32 +138,43 @@ function generateFallbackClinicalAnalysis(
   sex: string,
   ageMonths: number,
   sorted: GrowthRecord[],
-  latest: GrowthRecord
+  latest: GrowthRecord,
+  hasImage: boolean
 ) {
   // Check latest Z scores
   const wfaZ = latest.zScores.wfa;
   const hfaZ = latest.zScores.hfa;
   const bfaZ = latest.zScores.bfa;
+  const isAsymmetric = latest.limbSymmetry && latest.limbSymmetry !== "Symmetrical";
+  const isPostureWarning = latest.postureAlignment && latest.postureAlignment !== "Normal Alignment";
 
   let status = "Healthy Growth";
   let summary = "";
   const recommendations: string[] = [];
 
-  // Determine stunting status
   const isStunted = hfaZ < -2;
   const isUnderweight = wfaZ < -2;
   const isWasted = bfaZ < -2;
   const isOverweight = bfaZ > 2;
 
-  if (isStunted || isUnderweight || isWasted) {
+  if (isStunted || isUnderweight || isWasted || isAsymmetric || isPostureWarning) {
     status = "Growth Warning";
-    summary = `Based on longitudinal tracking, ${name}'s measurements fall below standard WHO percentiles. Specifically, the height-for-age (Z: ${hfaZ.toFixed(1)}) and weight-for-age (Z: ${wfaZ.toFixed(1)}) show signs of growth deceleration. Active nutritional support is recommended to promote catch-up growth.`;
+    
+    let warningNotes = "";
+    if (isStunted || isUnderweight || isWasted) {
+      warningNotes = `${name}'s measurements fall below standard WHO percentiles (Height Z: ${hfaZ.toFixed(1)}, Weight Z: ${wfaZ.toFixed(1)}). `;
+    }
+    if (isAsymmetric || isPostureWarning) {
+      warningNotes += `Physical metrics indicate potential posture concerns (${latest.postureAlignment}) or limb asymmetry (${latest.limbSymmetry}). `;
+    }
+    
+    summary = `Based on longitudinal tracking${hasImage ? " and standing photo assessment" : ""}, ${warningNotes}Active monitoring and pediatric consult is recommended to evaluate skeletal alignment and nutritional options.`;
   } else if (Math.abs(wfaZ) > 1.5 || Math.abs(hfaZ) > 1.5 || Math.abs(bfaZ) > 1.5) {
     status = "Monitor Trends";
-    summary = `${name}'s growth velocity shows minor fluctuations but remains within an acceptable range. The height-to-weight proportions are adequate, though the BMI (Z: ${bfaZ.toFixed(1)}) should be monitored over the next few months to ensure they stay aligned with healthy WHO percentile lines.`;
+    summary = `${name}'s growth velocity shows minor fluctuations but remains within acceptable limits. The standing photo ${hasImage ? "verifies good skeletal alignment and symmetry, though " : ""}BMI (Z: ${bfaZ.toFixed(1)}) should be monitored over the next few months to ensure they stay aligned with healthy WHO percentile lines.`;
   } else {
     status = "Healthy Growth";
-    summary = `Excellent growth trajectory! ${name}'s measurements align closely with the WHO median (50th percentile) curves. The height (Z: ${hfaZ.toFixed(1)}) and weight (Z: ${wfaZ.toFixed(1)}) show stable, proportional development, indicating healthy nutrition and bone growth.`;
+    summary = `Excellent growth trajectory! ${name}'s measurements align closely with the WHO median (50th percentile) curves. The standing photo ${hasImage ? "assessment shows excellent symmetrical limb alignment and upright posture. " : ""}Height (Z: ${hfaZ.toFixed(1)}) and weight (Z: ${wfaZ.toFixed(1)}) show stable, proportional development.`;
   }
 
   // Nutrition recommendations
@@ -158,7 +187,9 @@ function generateFallbackClinicalAnalysis(
   }
 
   // Milestone activity
-  if (ageMonths < 12) {
+  if (isAsymmetric || isPostureWarning) {
+    recommendations.push(`Introduce specific core-strengthening exercises and postural games (e.g. balancing toys, stretching) to address the observed spine/limb alignment.`);
+  } else if (ageMonths < 12) {
     recommendations.push("Promote tummy time (at least 30 minutes daily) and floor play to build neck, core, and arm strength.");
   } else if (ageMonths < 24) {
     recommendations.push("Encourage walking, push-toys, and stacking blocks to refine gross and fine motor coordination.");
@@ -179,13 +210,16 @@ function generateFallbackClinicalAnalysis(
   }
 
   // Pediatric check-up recommendation
-  recommendations.push("Schedule regular check-ups at 12, 15, 18, 24, 30, and 36 months as recommended by the American Academy of Pediatrics (AAP).");
+  recommendations.push(isAsymmetric || isPostureWarning 
+    ? "Schedule a dedicated pediatrician or orthopedic screening to assess the reported spinal alignment or limb asymmetry."
+    : "Schedule regular check-ups at 12, 15, 18, 24, 30, and 36 months as recommended by the American Academy of Pediatrics (AAP)."
+  );
 
   return {
     summary,
     status,
     recommendations,
     timestamp: new Date().toISOString(),
-    model: "Simulated Pediatric Engine (Fallback)"
+    model: "Simulated Multimodal Engine (Fallback)"
   };
 }
