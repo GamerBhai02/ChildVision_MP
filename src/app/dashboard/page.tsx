@@ -59,6 +59,48 @@ import {
 } from "@/lib/nutrition";
 import GrowthChart from "./GrowthChart";
 
+const compressImage = (file: File, maxW: number = 800, maxH: number = 800): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > maxW) {
+            height = Math.round((height * maxW) / width);
+            width = maxW;
+          }
+        } else {
+          if (height > maxH) {
+            width = Math.round((width * maxH) / height);
+            height = maxH;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const base64 = canvas.toDataURL("image/jpeg", 0.85);
+          resolve(base64);
+        } else {
+          reject(new Error("Canvas context is null"));
+        }
+      };
+      img.onerror = () => reject(new Error("Failed to load image"));
+      img.src = event.target?.result as string;
+    };
+    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.readAsDataURL(file);
+  });
+};
+
 type ModuleTab = "overview" | "physical" | "nutrition" | "behavior" | "safety" | "settings";
 
 export default function DashboardPage() {
@@ -127,14 +169,16 @@ export default function DashboardPage() {
     description: "",
   });
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImageFileBase64(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+      try {
+        const compressed = await compressImage(file);
+        setImageFileBase64(compressed);
+      } catch (err) {
+        console.error("Error compressing standing photo:", err);
+        showToastMessage("Failed to process photo. Please try a different image.", "info");
+      }
     } else {
       setImageFileBase64(null);
     }
@@ -1656,12 +1700,16 @@ export default function DashboardPage() {
                           id="eyelid-file-input"
                           className="form-input" 
                           accept="image/*"
-                          onChange={(e) => {
+                          onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => setPallorImageBase64(reader.result as string);
-                              reader.readAsDataURL(file);
+                              try {
+                                const compressed = await compressImage(file);
+                                setPallorImageBase64(compressed);
+                              } catch (err) {
+                                console.error("Error compressing conjunctiva photo:", err);
+                                showToastMessage("Failed to process photo. Please try a different image.", "info");
+                              }
                             } else {
                               setPallorImageBase64(null);
                             }
