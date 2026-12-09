@@ -671,6 +671,62 @@ export default function Module4SafetyEdu() {
           </div>
         )}
       </div>
+
+      {/* SECTION 4: STIMULATION PYRAMID & ROOM SAFETY AUDIT */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gap: "1.5rem",
+        }}
+      >
+        <div className="glass-panel" style={{ borderRadius: "18px", padding: "1.75rem", display: "flex", flexDirection: "column", gap: "0.9rem" }}>
+          <h3 style={{ fontSize: "1.12rem", fontWeight: 700 }}>4. Cognitive Stimulation Pyramid</h3>
+          <p style={{ fontSize: "0.83rem", color: "var(--text-muted)" }}>
+            Prioritize objects that spark active hands-on thinking over passive screens:
+          </p>
+          {[
+            { tier: "🟢 High Cognitive Value", items: "Picture books, wooden blocks, puzzles, musical instruments, art crayons", color: "#10b981", bg: "rgba(16,185,129,0.1)" },
+            { tier: "🟡 Medium Cognitive Value", items: "Soft plushies, stacking cups, push-pull cars, sensory balls", color: "#f59e0b", bg: "rgba(245,158,11,0.1)" },
+            { tier: "🟠 Low / Limit Strictly", items: "TV, smartphones, tablets (max 1 hr/day for 2–5y; 0 min under 2y)", color: "#ef4444", bg: "rgba(239,68,68,0.1)" },
+          ].map((t) => (
+            <div
+              key={t.tier}
+              style={{
+                padding: "0.85rem 1rem",
+                borderRadius: "12px",
+                background: t.bg,
+                border: `1px solid ${t.color}40`,
+              }}
+            >
+              <div style={{ fontSize: "0.86rem", fontWeight: 800, color: t.color }}>{t.tier}</div>
+              <div style={{ fontSize: "0.82rem", color: "var(--text-main)", marginTop: "0.2rem" }}>{t.items}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="glass-panel" style={{ borderRadius: "18px", padding: "1.75rem", display: "flex", flexDirection: "column", gap: "0.9rem" }}>
+          <h3 style={{ fontSize: "1.12rem", fontWeight: 700 }}>5. Room-by-Room Quick Safety Audit</h3>
+          {[
+            { room: "🛋️ Living Room", rule: "Anchor TVs & bookshelves to walls; pad sharp coffee-table edges." },
+            { room: "🛏️ Bedroom / Crib", rule: "Keep crib bare (no loose blankets/toys); move cords away from bed." },
+            { room: "🛁 Bathroom", rule: "Never leave buckets or tubs filled; keep toilet lids latched & medicines locked." },
+          ].map((rm) => (
+            <div
+              key={rm.room}
+              style={{
+                padding: "0.85rem 1rem",
+                borderRadius: "12px",
+                background: "rgba(255,255,255,0.02)",
+                border: "1px solid var(--border-light)",
+              }}
+            >
+              <div style={{ fontSize: "0.9rem", fontWeight: 700 }}>{rm.room}</div>
+              <div style={{ fontSize: "0.81rem", color: "var(--text-muted)", marginTop: "0.2rem" }}>{rm.rule}</div>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

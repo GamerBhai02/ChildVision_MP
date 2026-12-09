@@ -60,6 +60,7 @@ import {
 import GrowthChart from "./GrowthChart";
 import Module3BehaviorEdu from "./Module3BehaviorEdu";
 import Module4SafetyEdu from "./Module4SafetyEdu";
+import { Module1VisualGuide, Module2VisualGuide } from "./Module1And2VisualGuides";
 
 const compressImage = (file: File, maxW: number = 800, maxH: number = 800): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -845,15 +846,18 @@ export default function DashboardPage() {
                 <div className="welcome-text">
                   <h3 className="welcome-title">Welcome back, {sessionUser.parentName}!</h3>
                   <p className="welcome-desc">
-                    Here is the daily development snapshot for your toddler, <strong>{sessionUser.childName}</strong>. Ready to set up monitoring.
+                    Here is the holistic development snapshot for <strong>{sessionUser.childName}</strong> across growth, nutrition, visual behavioral training, and home safety.
                   </p>
                 </div>
                 <button 
                   className="btn btn-primary"
-                  onClick={() => showToastMessage("PDF reports will compile visual charts once scanning features are active.", "info")}
+                  onClick={() => {
+                    showToastMessage("Opening print-ready pediatric summary...", "success");
+                    if (typeof window !== "undefined") window.print();
+                  }}
                   id="dashboard-pdf-export"
                 >
-                  <FileDown size={16} /> Export PDF Report
+                  <FileDown size={16} /> Print / Export Summary
                 </button>
               </div>
 
@@ -920,7 +924,7 @@ export default function DashboardPage() {
                           <span className="skeleton-module-subtitle">Height & Weight estimation, WHO Z-Score tracking</span>
                         </div>
                       </div>
-                      <span className="skeleton-module-status">Skeleton Connected</span>
+                      <span className="skeleton-module-status" style={{ color: "#a78bfa" }}>Active • WHO Z-Score &amp; AI</span>
                     </div>
 
                     {/* Module 2 Nutrition */}
@@ -929,10 +933,10 @@ export default function DashboardPage() {
                         <div className="module-badge badge-cyan">Module 2</div>
                         <div className="skeleton-module-details">
                           <span className="skeleton-module-title">Nutritional Health Screening</span>
-                          <span className="skeleton-module-subtitle">Anaemia conjunctiva pallor, MUAC estimation, meal logging</span>
+                          <span className="skeleton-module-subtitle">Anaemia conjunctiva pallor, MUAC reference, meal analyzer</span>
                         </div>
                       </div>
-                      <span className="skeleton-module-status">Skeleton Connected</span>
+                      <span className="skeleton-module-status" style={{ color: "#22d3ee" }}>Active • Pallor &amp; Meals</span>
                     </div>
 
                     {/* Module 3 Behavior */}
@@ -940,11 +944,11 @@ export default function DashboardPage() {
                       <div className="skeleton-module-left">
                         <div className="module-badge badge-rose">Module 3</div>
                         <div className="skeleton-module-details">
-                          <span className="skeleton-module-title">Behavioral & Cognitive Milestones</span>
-                          <span className="skeleton-module-subtitle">Motor milestones, Gaze tracking, Sound-response</span>
+                          <span className="skeleton-module-title">Behavioral &amp; Cognitive Studio</span>
+                          <span className="skeleton-module-subtitle">Visual motor milestones, emotion mirror, gaze &amp; play training</span>
                         </div>
                       </div>
-                      <span className="skeleton-module-status">Skeleton Connected</span>
+                      <span className="skeleton-module-status" style={{ color: "#f472b6" }}>Active • Visual Studio</span>
                     </div>
 
                     {/* Module 4 Safety */}
@@ -952,11 +956,11 @@ export default function DashboardPage() {
                       <div className="skeleton-module-left">
                         <div className="module-badge badge-emerald">Module 4</div>
                         <div className="skeleton-module-details">
-                          <span className="skeleton-module-title">Environment Interaction & Safety</span>
-                          <span className="skeleton-module-subtitle">Danger boundary zones, screen time, fall detection</span>
+                          <span className="skeleton-module-title">Environment &amp; Safety Academy</span>
+                          <span className="skeleton-module-subtitle">Interactive room safety map, safe sleep &amp; screen-free swaps</span>
                         </div>
                       </div>
-                      <span className="skeleton-module-status">Skeleton Connected</span>
+                      <span className="skeleton-module-status" style={{ color: "#34d399" }}>Active • Safety Academy</span>
                     </div>
 
                   </div>
@@ -996,6 +1000,57 @@ export default function DashboardPage() {
                         : `Please log growth measurements in the Physical tab to calculate scoring.`}
                     </span>
                   </div>
+                </div>
+              </div>
+
+              {/* Holistic Daily Highlights */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "1.25rem" }}>
+                <div
+                  className="glass-panel"
+                  style={{ borderRadius: "16px", padding: "1.25rem", cursor: "pointer", borderColor: "rgba(244,114,182,0.25)" }}
+                  onClick={() => setActiveTab("behavior")}
+                >
+                  <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#f472b6", textTransform: "uppercase" }}>
+                    Today&apos;s Visual Play Lesson
+                  </div>
+                  <div style={{ fontSize: "1.02rem", fontWeight: 700, marginTop: "0.35rem" }}>
+                    Practice Emotion Mirror &amp; Sound Prompts
+                  </div>
+                  <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginTop: "0.3rem" }}>
+                    Tap Module 3 to run a 10-minute parent-child bonding &amp; milestone visual session.
+                  </p>
+                </div>
+
+                <div
+                  className="glass-panel"
+                  style={{ borderRadius: "16px", padding: "1.25rem", cursor: "pointer", borderColor: "rgba(16,185,129,0.25)" }}
+                  onClick={() => setActiveTab("safety")}
+                >
+                  <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#34d399", textTransform: "uppercase" }}>
+                    Home Safety &amp; Screen Check
+                  </div>
+                  <div style={{ fontSize: "1.02rem", fontWeight: 700, marginTop: "0.35rem" }}>
+                    Explore Interactive Room Safety Map
+                  </div>
+                  <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginTop: "0.3rem" }}>
+                    Teach toddlers &ldquo;Stop vs. Safe&rdquo; zones and try fun screen-free play swaps.
+                  </p>
+                </div>
+
+                <div
+                  className="glass-panel"
+                  style={{ borderRadius: "16px", padding: "1.25rem", cursor: "pointer", borderColor: "rgba(6,182,212,0.25)" }}
+                  onClick={() => setActiveTab("nutrition")}
+                >
+                  <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#22d3ee", textTransform: "uppercase" }}>
+                    WHO Nutrition Standard
+                  </div>
+                  <div style={{ fontSize: "1.02rem", fontWeight: 700, marginTop: "0.35rem" }}>
+                    5+ Food Groups &amp; Pallor Screening
+                  </div>
+                  <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", marginTop: "0.3rem" }}>
+                    Review eyelid pallor, toddler meals, and the WHO dietary diversity guide in Module 2.
+                  </p>
                 </div>
               </div>
             </div>
@@ -1579,6 +1634,8 @@ export default function DashboardPage() {
                 )}
               </div>
 
+              <Module1VisualGuide />
+
             </div>
           )}
 
@@ -2046,6 +2103,8 @@ export default function DashboardPage() {
                 </div>
 
               </div>
+
+              <Module2VisualGuide />
 
             </div>
           )}

@@ -939,6 +939,83 @@ export default function Module3BehaviorEdu({ childAgeMonths }: { childAgeMonths:
           ))}
         </div>
       </div>
+
+      {/* SECTION 5: LANGUAGE LADDER & DAILY 10-MINUTE BONDING ROUTINE */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gap: "1.5rem",
+        }}
+      >
+        <div className="glass-panel" style={{ borderRadius: "18px", padding: "1.75rem", display: "flex", flexDirection: "column", gap: "0.9rem" }}>
+          <h3 style={{ fontSize: "1.12rem", fontWeight: 700 }}>6. Language &amp; Speech Ladder (0–36m)</h3>
+          {[
+            { age: "0–6m", stage: "Cooing & Social Babble", tip: "Respond to babbles like a real conversation ('conversational turns')." },
+            { age: "7–12m", stage: "Mama / Dada & Gestures", tip: "Wave bye-bye, point to objects, and clap hands together." },
+            { age: "12–18m", stage: "First 5–20 Single Words", tip: "Name everyday objects slowly during meals and bath time." },
+            { age: "18–24m", stage: "2-Word Phrases", tip: "Expand 1 word into 2: Child says 'Ball' → You say 'Blue ball!'" },
+            { age: "24–36m", stage: "Short Sentences & Questions", tip: "Ask open questions: 'Where did Teddy go?' instead of yes/no." },
+          ].map((l) => (
+            <div
+              key={l.age}
+              style={{
+                padding: "0.75rem 0.9rem",
+                borderRadius: "12px",
+                background: "rgba(255,255,255,0.02)",
+                border: "1px solid var(--border-light)",
+                display: "flex",
+                gap: "0.75rem",
+                alignItems: "flex-start",
+              }}
+            >
+              <span className="module-badge badge-purple" style={{ flexShrink: 0 }}>{l.age}</span>
+              <div>
+                <div style={{ fontSize: "0.9rem", fontWeight: 700 }}>{l.stage}</div>
+                {showParent && <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: "0.15rem" }}>{l.tip}</div>}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="glass-panel" style={{ borderRadius: "18px", padding: "1.75rem", display: "flex", flexDirection: "column", gap: "0.9rem" }}>
+          <h3 style={{ fontSize: "1.12rem", fontWeight: 700 }}>7. Daily 10-Minute Parent-Child Routine</h3>
+          <p style={{ fontSize: "0.83rem", color: "var(--text-muted)" }}>
+            Tap any step to hear a friendly activity prompt for your toddler:
+          </p>
+          {[
+            { time: "3 Min", title: "Face-to-Face Song & Smile", speech: "Let us sing and clap our hands together! Yay!" },
+            { time: "4 Min", title: "Point & Name Picture Book", speech: "Look at the book! Can you point to the puppy?" },
+            { time: "3 Min", title: "Roll & Catch Soft Ball", speech: "Ready, set, roll the ball! Catch it with both hands!" },
+          ].map((r) => (
+            <button
+              key={r.title}
+              type="button"
+              onClick={() => speakText(r.speech)}
+              style={{
+                textAlign: "left",
+                padding: "0.9rem 1rem",
+                borderRadius: "12px",
+                background: "rgba(16, 185, 129, 0.08)",
+                border: "1px solid rgba(16, 185, 129, 0.25)",
+                color: "var(--text-main)",
+                cursor: "pointer",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "0.75rem",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#34d399" }}>{r.time}</div>
+                <div style={{ fontSize: "0.92rem", fontWeight: 700 }}>{r.title}</div>
+                <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>{r.speech}</div>
+              </div>
+              <Volume2 size={16} style={{ color: "#34d399", flexShrink: 0 }} />
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
