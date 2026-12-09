@@ -58,6 +58,8 @@ import {
   updateMealAiAnalysis 
 } from "@/lib/nutrition";
 import GrowthChart from "./GrowthChart";
+import Module3BehaviorEdu from "./Module3BehaviorEdu";
+import Module4SafetyEdu from "./Module4SafetyEdu";
 
 const compressImage = (file: File, maxW: number = 800, maxH: number = 800): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -2050,81 +2052,12 @@ export default function DashboardPage() {
 
           {/* TAB 4: MODULE 3 BEHAVIOR */}
           {activeTab === "behavior" && (
-            <div className="glass-panel" style={{ borderRadius: "18px", padding: "2rem" }} id="view-content-behavior">
-              <div className="module-empty-state">
-                <div className="empty-state-icon-box">
-                  <Brain size={36} />
-                </div>
-                <h3 className="empty-state-title">Behavioral & Cognitive Milestones</h3>
-                <p className="empty-state-description">
-                  Our most differentiating module utilizes temporal video pipelines and audio markers to cross-reference motor coordination, attention, and sensory response rates with typical child milestones.
-                </p>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", width: "100%", maxWidth: "450px", textAlign: "left", background: "rgba(255,255,255,0.02)", padding: "1rem", borderRadius: "12px", border: "1px solid var(--border-light)" }}>
-                  <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "0.05em" }}>Expected Features:</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Motor milestones (crawling, walking, running) via skeleton time-series</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Gaze orientation & iris tracking for social eye contact (ASD screening flags)</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Sound-response latency tracking (head yaw/pitch tracking after stimulus)</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Whisper language checks (babble/first words detection)</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Play classification (Solitary, Parallel, Interactive) via VideoMAE</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Emotion Regulation curves (facial expression analysis over time)</div>
-                </div>
-
-                <div className="tech-pill-container">
-                  <span className="tech-pill">ViTPose Skeleton</span>
-                  <span className="tech-pill">YOLOv8-pose Multi-person</span>
-                  <span className="tech-pill">SlowFast / VideoMAE</span>
-                  <span className="tech-pill">OpenAI Whisper</span>
-                </div>
-
-                <button 
-                  className="btn btn-primary"
-                  onClick={() => showToastMessage("Module 3 milestone assessment will be implemented in subsequent phases.", "info")}
-                  style={{ marginTop: "1rem" }}
-                >
-                  <Play size={16} /> Start Milestone Assessment
-                </button>
-              </div>
-            </div>
+            <Module3BehaviorEdu childAgeMonths={childAgeMonths} />
           )}
 
           {/* TAB 5: MODULE 4 SAFETY */}
           {activeTab === "safety" && (
-            <div className="glass-panel" style={{ borderRadius: "18px", padding: "2rem" }} id="view-content-safety">
-              <div className="module-empty-state">
-                <div className="empty-state-icon-box">
-                  <ShieldAlert size={36} style={{ color: "var(--danger)" }} />
-                </div>
-                <h3 className="empty-state-title">Environment Interaction & Safety</h3>
-                <p className="empty-state-description">
-                  Once active, this module operates as a continuous home security layer. By setting room parameters, the system alerts parents to dynamic hazards or safety violations.
-                </p>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", width: "100%", maxWidth: "450px", textAlign: "left", background: "rgba(255,255,255,0.02)", padding: "1rem", borderRadius: "12px", border: "1px solid var(--border-light)" }}>
-                  <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "0.05em" }}>Expected Features:</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Polygon danger zone definition and child intersection tracking (e.g., stairs)</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Object interaction timers and cognitive stimulation scoring</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Hand-to-mouth keypoint proximity to prevent choking hazards</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Fall detection and night-mode prone sleep alerts</div>
-                  <div style={{ fontSize: "0.9rem" }}>• Screen time counter (screen presence fused with face direction vectors)</div>
-                </div>
-
-                <div className="tech-pill-container">
-                  <span className="tech-pill">YOLOv8-GELAN detector</span>
-                  <span className="tech-pill">OpenCV polygon operations</span>
-                  <span className="tech-pill">MediaPipe Face Mesh</span>
-                  <span className="tech-pill">Firebase Cloud Messaging</span>
-                </div>
-
-                <button 
-                  className="btn btn-primary"
-                  onClick={() => showToastMessage("Module 4 boundary configurations will be implemented in subsequent phases.", "info")}
-                  style={{ marginTop: "1rem" }}
-                >
-                  <Settings size={16} /> Set Room Safety Zones
-                </button>
-              </div>
-            </div>
+            <Module4SafetyEdu />
           )}
 
           {/* TAB 6: SETTINGS (Includes Database Integration) */}
