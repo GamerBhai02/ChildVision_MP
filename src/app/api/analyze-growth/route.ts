@@ -35,12 +35,14 @@ export async function POST(request: Request) {
       return NextResponse.json(fallbackAnalysis);
     }
 
-    // Initialize Gemini Client
+    // Initialize Gemini Client with fast, reliable gemini-2.0-flash
     const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({ 
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       generationConfig: {
-        responseMimeType: "application/json"
+        responseMimeType: "application/json",
+        temperature: 0.3,
+        maxOutputTokens: 1024
       }
     });
 
@@ -108,20 +110,26 @@ Ensure the response is valid JSON and contains only the requested fields.`;
       });
     }
 
-    const result = await model.generateContent({
-      contents: [{ role: "user", parts: promptParts.map(part => typeof part === 'string' ? { text: part } : part) }]
-    });
+    try {
+      const result = await model.generateContent({
+        contents: [{ role: "user", parts: promptParts.map(part => typeof part === 'string' ? { text: part } : part) }]
+      });
 
-    const textResponse = result.response.text();
-    const parsed = JSON.parse(textResponse);
+      const textResponse = result.response.text();
+      const parsed = JSON.parse(textResponse);
 
-    return NextResponse.json({
-      summary: parsed.summary,
-      status: parsed.status,
-      recommendations: parsed.recommendations,
-      timestamp: new Date().toISOString(),
-      model: "gemini-2.5-flash"
-    });
+      return NextResponse.json({
+        summary: parsed.summary,
+        status: parsed.status,
+        recommendations: parsed.recommendations,
+        timestamp: new Date().toISOString(),
+        model: "gemini-2.0-flash"
+      });
+    } catch (aiError) {
+      console.warn("Gemini 2.0 Flash failed, falling back to clinical engine:", aiError);
+      const fallbackAnalysis = generateFallbackClinicalAnalysis(name, sex, ageMonths, sorted, latest, !!imageBase64);
+      return NextResponse.json(fallbackAnalysis);
+    }
 
   } catch (error) {
     console.error("Gemini AI API execution error:", error);

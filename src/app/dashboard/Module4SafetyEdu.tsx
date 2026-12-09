@@ -159,6 +159,33 @@ const SCREEN_SWAPS = [
   },
 ];
 
+const SAFE_HAZARD_SCENARIOS = [
+  {
+    id: "stove",
+    question: "Which one is safe for little hands?",
+    options: [
+      { label: "🍳 Hot Stove", safe: false, feedback: "Oops! Hot stove is ouch! Stay back!" },
+      { label: "📚 Story Book", safe: true, feedback: "Yay! Story books are safe and fun!" },
+    ],
+  },
+  {
+    id: "socket",
+    question: "What should we play with?",
+    options: [
+      { label: "🧱 Wooden Blocks", safe: true, feedback: "Awesome! Blocks are safe to stack!" },
+      { label: "🔌 Wall Plug", safe: false, feedback: "No touch! Wall plugs are only for grown ups!" },
+    ],
+  },
+  {
+    id: "stairs",
+    question: "How do we stay safe near stairs?",
+    options: [
+      { label: "🏃 Run Alone", safe: false, feedback: "Stop! Never run on stairs alone!" },
+      { label: "🤝 Hold Parent Hand", safe: true, feedback: "Great job! Always hold a grown up's hand!" },
+    ],
+  },
+];
+
 function speakCue(text: string) {
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
@@ -172,6 +199,8 @@ function speakCue(text: string) {
 export default function Module4SafetyEdu() {
   const [audience, setAudience] = useState<AudienceMode>("both");
   const [selectedZoneId, setSelectedZoneId] = useState<SafetyZone["id"]>("stairs");
+  const [quizIndex, setQuizIndex] = useState<number>(0);
+  const [quizFeedback, setQuizFeedback] = useState<{ text: string; isSafe: boolean } | null>(null);
 
   const activeZone = SAFETY_ZONES.find((z) => z.id === selectedZoneId) || SAFETY_ZONES[0];
   const showParent = audience === "both" || audience === "parent";
@@ -726,6 +755,87 @@ export default function Module4SafetyEdu() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* SECTION 5: TAP-ONLY SAFE VS HAZARD VISUAL GAME */}
+      <div
+        className="glass-panel"
+        style={{
+          borderRadius: "18px",
+          padding: "1.75rem",
+          background: "linear-gradient(135deg, rgba(16,185,129,0.08) 0%, rgba(139,92,246,0.08) 100%)",
+          borderColor: "rgba(16,185,129,0.25)",
+          display: "flex",
+          flexDirection: "column",
+          gap: "1rem",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+          <div>
+            <span className="module-badge badge-emerald">Kid + Parent Tap Game</span>
+            <h3 style={{ fontSize: "1.15rem", fontWeight: 700, marginTop: "0.35rem" }}>
+              6. Spot Safe vs. Hazard!
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ padding: "0.45rem 0.9rem", fontSize: "0.82rem" }}
+            onClick={() => {
+              setQuizIndex((prev) => (prev + 1) % SAFE_HAZARD_SCENARIOS.length);
+              setQuizFeedback(null);
+            }}
+          >
+            Next Card →
+          </button>
+        </div>
+
+        <div style={{ fontSize: "1.02rem", fontWeight: 700 }}>
+          {SAFE_HAZARD_SCENARIOS[quizIndex].question}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "1rem" }}>
+          {SAFE_HAZARD_SCENARIOS[quizIndex].options.map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              onClick={() => {
+                setQuizFeedback({ text: opt.feedback, isSafe: opt.safe });
+                speakCue(opt.feedback);
+              }}
+              style={{
+                padding: "1.25rem",
+                borderRadius: "14px",
+                fontSize: "1.1rem",
+                fontWeight: 800,
+                cursor: "pointer",
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid var(--border-light)",
+                color: "var(--text-main)",
+                transition: "var(--transition-fast)",
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {quizFeedback && (
+          <div
+            style={{
+              padding: "0.85rem 1rem",
+              borderRadius: "12px",
+              fontWeight: 700,
+              fontSize: "0.92rem",
+              background: quizFeedback.isSafe ? "rgba(16,185,129,0.16)" : "rgba(239,68,68,0.16)",
+              border: `1px solid ${quizFeedback.isSafe ? "#10b981" : "#ef4444"}`,
+              color: quizFeedback.isSafe ? "#6ee7b7" : "#fca5a5",
+            }}
+          >
+            {quizFeedback.isSafe ? "✅ " : "🛑 "}
+            {quizFeedback.text}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { CurvePoint } from "@/lib/whoCurves";
 import { GrowthRecord } from "@/lib/growth";
 
@@ -11,254 +12,397 @@ interface GrowthChartProps {
 }
 
 export default function GrowthChart({ records, curve, indicator, sex }: GrowthChartProps) {
-  // SVG Dimensions
-  const width = 700;
-  const height = 400;
-  const paddingLeft = 50;
-  const paddingRight = 100;
-  const paddingTop = 30;
-  const paddingBottom = 45;
+  const [zoomMode, setZoomMode] = useState<"focused" | "full">("focused");
+  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
 
-  // Chart boundaries
-  const minX = 0;
-  const maxX = 60; // Max age 5 years (60 months)
+  const validRecords = [...records]
+    .filter((r) => {
+      if (r.ageInMonths > 60 || r.ageInMonths < 0) return false;
+      if (indicator === "hcfa") return (r.headCircumference ?? 0) > 0;
+      if (indicator === "hfa") return r.height > 0;
+      if (indicator === "wfa") return r.weight > 0;
+      return r.bmi > 0;
+    })
+    .sort((a, b) => a.ageInMonths - b.ageInMonths);
 
-  let minY = 0;
-  let maxY = 100;
-  let yLabel = "";
-  let getVal = (r: GrowthRecord) => 0;
+  const getVal = (r: GrowthRecord) => {
+    if (indicator === "hfa") return r.height;
+    if (indicator === "wfa") return r.weight;
+    if (indicator === "hcfa") return r.headCircumference ?? 0;
+    return r.bmi;
+  };
 
-  if (indicator === "hfa") {
-    minY = 40;
-    maxY = 125;
-    yLabel = "Height (cm)";
-    getVal = (r) => r.height;
-  } else if (indicator === "wfa") {
-    minY = 2;
-    maxY = 28;
-    yLabel = "Weight (kg)";
-    getVal = (r) => r.weight;
-  } else if (indicator === "hcfa") {
-    minY = 30;
-    maxY = 55;
-    yLabel = "Head Circumference (cm)";
-    getVal = (r) => r.headCircumference ?? 0;
-  } else {
-    minY = 10;
-    maxY = 23;
-    yLabel = "BMI (kg/m²)";
-    getVal = (r) => r.bmi;
+  const getIndicatorInfo = () => {
+    if (indicator === "hfa") {
+      return { title: "Height-for-Age", unit: "cm", yLabel: "Height (cm)", defaultMinY: 42, defaultMaxY: 122 };
+    }
+    if (indicator === "wfa") {
+      return { title: "Weight-for-Age", unit: "kg", yLabel: "Weight (kg)", defaultMinY: 2, defaultMaxY: 28 };
+    }
+    if (indicator === "hcfa") {
+      return { title: "Head Circumference-for-Age", unit: "cm", yLabel: "Head Circ. (cm)", defaultMinY: 31, defaultMaxY: 55 };
+    }
+    return { title: "BMI-for-Age", unit: "kg/m²", yLabel: "BMI (kg/m²)", defaultMinY: 10, defaultMaxY: 23 };
+  };
+
+  const info = getIndicatorInfo();
+
+  // Compute X-axis window based on zoom mode
+  let minX = 0;
+  let maxX = 60;
+  if (zoomMode === "focused" && validRecords.length > 0) {
+    const minAge = validRecords[0].ageInMonths;
+    const maxAge = validRecords[validRecords.length - 1].ageInMonths;
+    minX = Math.max(0, Math.floor((minAge - 4) / 3) * 3);
+    maxX = Math.min(60, Math.max(minX + 12, Math.ceil((maxAge + 5) / 3) * 3));
   }
 
-  // Scaling helpers to convert data coordinates to SVG pixel coordinates
+  const visibleCurve = (curve || []).filter((pt) => pt.month >= minX && pt.month <= maxX);
+
+  // Compute Y-axis bounds dynamically in focused mode so curves fill the chart nicely
+  let minY = info.defaultMinY;
+  let maxY = info.defaultMaxY;
+  if (zoomMode === "focused" && visibleCurve.length > 0) {
+    const curveLow = Math.min(...visibleCurve.map((p) => p.sdMinus3));
+    const curveHigh = Math.max(...visibleCurve.map((p) => p.sdPlus3));
+    const recVals = validRecords.map(getVal);
+    const allLow = recVals.length ? Math.min(curveLow, ...recVals) : curveLow;
+    const allHigh = recVals.length ? Math.max(curveHigh, ...recVals) : curveHigh;
+    const pad = Math.max(1.5, (allHigh - allLow) * 0.1);
+    minY = Math.floor(allLow - pad);
+    maxY = Math.ceil(allHigh + pad);
+  }
+
+  // SVG Dimensions (generous right padding so SD labels never clip)
+  const width = 820;
+  const height = 430;
+  const paddingLeft = 58;
+  const paddingRight = 148;
+  const paddingTop = 34;
+  const paddingBottom = 52;
+
   const getXPixel = (month: number) => {
     const chartWidth = width - paddingLeft - paddingRight;
-    return paddingLeft + ((month - minX) / (maxX - minX)) * chartWidth;
+    return paddingLeft + ((month - minX) / Math.max(1, maxX - minX)) * chartWidth;
   };
 
   const getYPixel = (value: number) => {
     const chartHeight = height - paddingTop - paddingBottom;
-    // Invert Y because SVG coordinates start at top-left
-    return height - paddingBottom - ((value - minY) / (maxY - minY)) * chartHeight;
+    return height - paddingBottom - ((value - minY) / Math.max(1, maxY - minY)) * chartHeight;
   };
 
-  // Generate SVG Path for a specific curve parameter
   const getCurvePath = (key: keyof CurvePoint) => {
-    if (!curve || curve.length === 0) return "";
-    return curve
-      .map((pt, idx) => {
-        const x = getXPixel(pt.month);
-        const y = getYPixel(pt[key] as number);
-        return `${idx === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-      })
+    if (visibleCurve.length === 0) return "";
+    return visibleCurve
+      .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${getXPixel(pt.month).toFixed(1)} ${getYPixel(pt[key] as number).toFixed(1)}`)
       .join(" ");
   };
 
-  // Generate Shaded Polygon Path between +2 SD and -2 SD (Healthy Corridor)
   const getCorridorPath = () => {
-    if (!curve || curve.length === 0) return "";
-    
-    // Top line (+2 SD) going forward
-    const topPoints = curve.map((pt) => `${getXPixel(pt.month).toFixed(1)},${getYPixel(pt.sdPlus2).toFixed(1)}`);
-    // Bottom line (-2 SD) going backward
-    const bottomPoints = [...curve]
+    if (visibleCurve.length === 0) return "";
+    const topPoints = visibleCurve.map((pt) => `${getXPixel(pt.month).toFixed(1)},${getYPixel(pt.sdPlus2).toFixed(1)}`);
+    const bottomPoints = [...visibleCurve]
       .reverse()
       .map((pt) => `${getXPixel(pt.month).toFixed(1)},${getYPixel(pt.sdMinus2).toFixed(1)}`);
-      
     return `M ${topPoints.join(" L ")} L ${bottomPoints.join(" L ")} Z`;
   };
 
-  // Generate SVG Path for Child's Growth Line
   const getChildPath = () => {
-    const validRecords = records
-      .filter((r) => r.ageInMonths <= 60 && getVal(r) > 0)
-      .sort((a, b) => a.ageInMonths - b.ageInMonths);
-
     if (validRecords.length === 0) return "";
-
     return validRecords
-      .map((r, idx) => {
-        const x = getXPixel(r.ageInMonths);
-        const y = getYPixel(getVal(r));
-        return `${idx === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-      })
+      .map((r, idx) => `${idx === 0 ? "M" : "L"} ${getXPixel(r.ageInMonths).toFixed(1)} ${getYPixel(getVal(r)).toFixed(1)}`)
       .join(" ");
   };
 
-  // Vertical Grid Lines (every 6 months)
-  const xGridTicks = Array.from({ length: 11 }, (_, i) => i * 6);
-  // Horizontal Grid Lines (5 subdivisions)
+  const xStep = maxX - minX <= 18 ? 2 : maxX - minX <= 36 ? 3 : 6;
+  const xGridTicks: number[] = [];
+  for (let t = minX; t <= maxX; t += xStep) xGridTicks.push(t);
   const yGridTicks = Array.from({ length: 6 }, (_, i) => minY + (i * (maxY - minY)) / 5);
 
+  const inspectedRecord =
+    validRecords.find((r, i) => (r.id || `idx-${i}`) === selectedRecordId) ||
+    (validRecords.length > 0 ? validRecords[validRecords.length - 1] : null);
+
+  const getZBadge = (r: GrowthRecord) => {
+    const z = r.zScores[indicator] ?? 0;
+    const cls = r.classifications[indicator]?.label ?? "Normal";
+    if (z < -2 || z > 2) return { label: cls, z, color: "#ef4444", bg: "rgba(239,68,68,0.15)" };
+    if (Math.abs(z) > 1.5) return { label: cls, z, color: "#f59e0b", bg: "rgba(245,158,11,0.15)" };
+    return { label: cls, z, color: "#10b981", bg: "rgba(16,185,129,0.15)" };
+  };
+
   return (
-    <div style={{ width: "100%", overflowX: "auto" }}>
-      <svg 
-        viewBox={`0 0 ${width} ${height}`} 
-        style={{ width: "100%", minWidth: "600px", height: "auto", background: "rgba(0,0,0,0.15)", borderRadius: "12px", border: "1px solid var(--border-light)" }}
-        id={`chart-${indicator}`}
-      >
-        <defs>
-          {/* Gradients */}
-          <linearGradient id="childLineGrad" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#a78bfa" />
-            <stop offset="100%" stopColor="#c084fc" />
-          </linearGradient>
-          <radialGradient id="dotGlow" r="50%">
-            <stop offset="0%" stopColor="#c084fc" stopOpacity="0.8" />
-            <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
-          </radialGradient>
-        </defs>
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.9rem", width: "100%" }}>
+      {/* Top Controls + Legend */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.9rem", fontSize: "0.78rem", color: "var(--text-muted)" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", color: "#fff", fontWeight: 600 }}>
+            <span style={{ width: "14px", height: "4px", borderRadius: "2px", background: "linear-gradient(90deg, #22d3ee, #c084fc)" }} />
+            Child ({sex === "male" ? "Boy" : "Girl"})
+          </span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+            <span style={{ width: "12px", height: "12px", borderRadius: "3px", background: "rgba(16, 185, 129, 0.25)", border: "1px solid #10b981" }} />
+            Healthy Zone (-2 to +2 SD)
+          </span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+            <span style={{ width: "14px", height: "2px", background: "#a78bfa" }} />
+            50th Median
+          </span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+            <span style={{ width: "14px", height: "2px", borderTop: "2px dashed #ef4444" }} />
+            ±3 SD Alert
+          </span>
+        </div>
 
-        {/* X and Y Axes Gridlines */}
-        <g stroke="rgba(255,255,255,0.04)" strokeWidth="1">
-          {/* Vertical grid lines */}
-          {xGridTicks.map((tick) => (
-            <line 
-              key={`x-${tick}`}
-              x1={getXPixel(tick)} 
-              y1={paddingTop} 
-              x2={getXPixel(tick)} 
-              y2={height - paddingBottom} 
-            />
-          ))}
-          {/* Horizontal grid lines */}
-          {yGridTicks.map((tick) => (
-            <line 
-              key={`y-${tick}`}
-              x1={paddingLeft} 
-              y1={getYPixel(tick)} 
-              x2={width - paddingRight} 
-              y2={getYPixel(tick)} 
-            />
-          ))}
-        </g>
+        {/* Zoom Toggle */}
+        <div
+          style={{
+            display: "flex",
+            gap: "0.3rem",
+            background: "rgba(5, 6, 11, 0.6)",
+            padding: "0.25rem",
+            borderRadius: "10px",
+            border: "1px solid var(--border-light)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setZoomMode("focused")}
+            style={{
+              padding: "0.35rem 0.7rem",
+              borderRadius: "7px",
+              border: "none",
+              cursor: "pointer",
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              background: zoomMode === "focused" ? "var(--primary)" : "transparent",
+              color: zoomMode === "focused" ? "#fff" : "var(--text-muted)",
+            }}
+          >
+            Focused Age Zoom
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomMode("full")}
+            style={{
+              padding: "0.35rem 0.7rem",
+              borderRadius: "7px",
+              border: "none",
+              cursor: "pointer",
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              background: zoomMode === "full" ? "var(--primary)" : "transparent",
+              color: zoomMode === "full" ? "#fff" : "var(--text-muted)",
+            }}
+          >
+            Full 0–60m
+          </button>
+        </div>
+      </div>
 
-        {/* Healthy Corridor Background Fill (+2 SD to -2 SD) */}
-        {curve && curve.length > 0 && (
-          <path 
-            d={getCorridorPath()} 
-            fill="rgba(16, 185, 129, 0.05)" 
-            stroke="none" 
-          />
-        )}
+      {/* Inspected Data Point Banner */}
+      {inspectedRecord ? (
+        (() => {
+          const badge = getZBadge(inspectedRecord);
+          const pct = inspectedRecord.percentiles[indicator];
+          return (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.75rem",
+                padding: "0.75rem 1rem",
+                borderRadius: "12px",
+                background: "rgba(255, 255, 255, 0.03)",
+                border: "1px solid rgba(139, 92, 246, 0.28)",
+                fontSize: "0.84rem",
+              }}
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.9rem" }}>
+                <span style={{ fontWeight: 700, color: "#22d3ee" }}>
+                  {info.title}: {getVal(inspectedRecord).toFixed(1)} {info.unit}
+                </span>
+                <span style={{ color: "var(--text-muted)" }}>
+                  Age: <strong style={{ color: "#fff" }}>{inspectedRecord.ageInMonths} mo</strong>
+                </span>
+                <span style={{ color: "var(--text-muted)" }}>
+                  Date: <strong style={{ color: "#fff" }}>{new Date(inspectedRecord.dateOfMeasurement).toLocaleDateString()}</strong>
+                </span>
+                {pct !== undefined && (
+                  <span style={{ color: "var(--text-muted)" }}>
+                    Percentile: <strong style={{ color: "#fff" }}>{Math.round(pct)}th</strong>
+                  </span>
+                )}
+              </div>
+              <span
+                style={{
+                  padding: "0.25rem 0.65rem",
+                  borderRadius: "9999px",
+                  fontSize: "0.76rem",
+                  fontWeight: 700,
+                  background: badge.bg,
+                  color: badge.color,
+                  border: `1px solid ${badge.color}55`,
+                }}
+              >
+                {badge.label} (Z: {badge.z.toFixed(2)})
+              </span>
+            </div>
+          );
+        })()
+      ) : (
+        <div
+          style={{
+            padding: "0.75rem 1rem",
+            borderRadius: "12px",
+            background: "rgba(139, 92, 246, 0.08)",
+            border: "1px solid rgba(139, 92, 246, 0.25)",
+            fontSize: "0.83rem",
+            color: "var(--text-muted)",
+          }}
+        >
+          Showing official WHO {sex === "male" ? "Boys" : "Girls"} reference curves ({minX}–{maxX} months). Log a measurement to plot your child&apos;s dot!
+        </div>
+      )}
 
-        {/* WHO Reference Curves */}
-        {curve && curve.length > 0 && (
-          <g fill="none" strokeWidth="1.2">
-            {/* +3 SD (Obese / Tall Threshold) */}
-            <path 
-              d={getCurvePath("sdPlus3")} 
-              stroke="rgba(239, 68, 68, 0.35)" 
-              strokeDasharray="4 4" 
-            />
-            {/* +2 SD (Overweight / High Threshold) */}
-            <path 
-              d={getCurvePath("sdPlus2")} 
-              stroke="rgba(16, 185, 129, 0.45)" 
-            />
-            {/* Median (50th percentile) */}
-            <path 
-              d={getCurvePath("median")} 
-              stroke="rgba(139, 92, 246, 0.5)" 
-              strokeDasharray="6 3" 
-            />
-            {/* -2 SD (Wasted / Stunted / Underweight Threshold) */}
-            <path 
-              d={getCurvePath("sdMinus2")} 
-              stroke="rgba(245, 158, 11, 0.45)" 
-            />
-            {/* -3 SD (Severe Malnutrition Threshold) */}
-            <path 
-              d={getCurvePath("sdMinus3")} 
-              stroke="rgba(239, 68, 68, 0.45)" 
-              strokeDasharray="4 4" 
-            />
+      {/* Main SVG Chart */}
+      <div style={{ width: "100%", overflowX: "auto" }}>
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          style={{
+            width: "100%",
+            minWidth: "620px",
+            height: "auto",
+            background: "rgba(5, 8, 18, 0.72)",
+            borderRadius: "14px",
+            border: "1px solid rgba(255, 255, 255, 0.1)",
+          }}
+          id={`chart-${indicator}`}
+        >
+          <defs>
+            <linearGradient id="childLineGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#22d3ee" />
+              <stop offset="100%" stopColor="#c084fc" />
+            </linearGradient>
+            <radialGradient id="dotGlow" r="50%">
+              <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.85" />
+              <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+
+          {/* Gridlines */}
+          <g stroke="rgba(255,255,255,0.09)" strokeWidth="1">
+            {xGridTicks.map((tick) => (
+              <line key={`x-${tick}`} x1={getXPixel(tick)} y1={paddingTop} x2={getXPixel(tick)} y2={height - paddingBottom} />
+            ))}
+            {yGridTicks.map((tick) => (
+              <line key={`y-${tick}`} x1={paddingLeft} y1={getYPixel(tick)} x2={width - paddingRight} y2={getYPixel(tick)} />
+            ))}
           </g>
-        )}
 
-        {/* WHO Labels (At the right-side padding boundary) */}
-        {curve && curve.length > 0 && (
-          <g fill="var(--text-dim)" fontSize="10" fontFamily="var(--font-display)" fontWeight="500">
-            {(() => {
-              const lastPt = curve[curve.length - 1];
-              return (
-                <>
-                  <text x={width - paddingRight + 8} y={getYPixel(lastPt.sdPlus3) + 3} fill="rgba(239, 68, 68, 0.7)">+3 SD (Obese/Tall)</text>
-                  <text x={width - paddingRight + 8} y={getYPixel(lastPt.sdPlus2) + 3} fill="rgba(16, 185, 129, 0.7)">+2 SD (Overweight)</text>
-                  <text x={width - paddingRight + 8} y={getYPixel(lastPt.median) + 3} fill="rgba(139, 92, 246, 0.7)">Median (50th)</text>
-                  <text x={width - paddingRight + 8} y={getYPixel(lastPt.sdMinus2) + 3} fill="rgba(245, 158, 11, 0.7)">-2 SD (Stunted/Wasted)</text>
-                  <text x={width - paddingRight + 8} y={getYPixel(lastPt.sdMinus3) + 3} fill="rgba(239, 68, 68, 0.7)">-3 SD (Severe)</text>
-                </>
-              );
-            })()}
-          </g>
-        )}
+          {/* Axes border lines */}
+          <line x1={paddingLeft} y1={paddingTop} x2={paddingLeft} y2={height - paddingBottom} stroke="rgba(255,255,255,0.22)" strokeWidth="1.5" />
+          <line x1={paddingLeft} y1={height - paddingBottom} x2={width - paddingRight} y2={height - paddingBottom} stroke="rgba(255,255,255,0.22)" strokeWidth="1.5" />
 
-        {/* Child's Growth Line */}
-        {records.length > 0 && getChildPath() !== "" && (
-          <path 
-            d={getChildPath()} 
-            fill="none" 
-            stroke="url(#childLineGrad)" 
-            strokeWidth="3.5" 
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            filter="drop-shadow(0px 2px 8px rgba(139, 92, 246, 0.4))"
-          />
-        )}
+          {/* Healthy Corridor Fill (+2 SD to -2 SD) */}
+          {visibleCurve.length > 0 && (
+            <path d={getCorridorPath()} fill="rgba(16, 185, 129, 0.14)" stroke="none" />
+          )}
 
-        {/* Child's Growth Markers (Data Points) */}
-        {records
-          .filter((r) => r.ageInMonths <= 60 && getVal(r) > 0)
-          .map((r, idx) => {
+          {/* WHO Reference Curves */}
+          {visibleCurve.length > 0 && (
+            <g fill="none">
+              <path d={getCurvePath("sdPlus3")} stroke="rgba(239, 68, 68, 0.65)" strokeWidth="1.5" strokeDasharray="5 4" />
+              <path d={getCurvePath("sdPlus2")} stroke="rgba(16, 185, 129, 0.75)" strokeWidth="1.8" />
+              <path d={getCurvePath("median")} stroke="#a78bfa" strokeWidth="2.2" strokeDasharray="6 3" />
+              <path d={getCurvePath("sdMinus2")} stroke="rgba(245, 158, 11, 0.75)" strokeWidth="1.8" />
+              <path d={getCurvePath("sdMinus3")} stroke="rgba(239, 68, 68, 0.65)" strokeWidth="1.5" strokeDasharray="5 4" />
+            </g>
+          )}
+
+          {/* Right-side WHO Labels */}
+          {visibleCurve.length > 0 && (
+            <g fontSize="11" fontFamily="var(--font-display)" fontWeight="700">
+              {(() => {
+                const lastPt = visibleCurve[visibleCurve.length - 1];
+                const labelX = width - paddingRight + 10;
+                return (
+                  <>
+                    <text x={labelX} y={getYPixel(lastPt.sdPlus3) + 4} fill="#fca5a5">+3 SD (High)</text>
+                    <text x={labelX} y={getYPixel(lastPt.sdPlus2) + 4} fill="#6ee7b7">+2 SD (Upper Normal)</text>
+                    <text x={labelX} y={getYPixel(lastPt.median) + 4} fill="#c4b5fd">50th (Median)</text>
+                    <text x={labelX} y={getYPixel(lastPt.sdMinus2) + 4} fill="#fcd34d">-2 SD (Lower Normal)</text>
+                    <text x={labelX} y={getYPixel(lastPt.sdMinus3) + 4} fill="#fca5a5">-3 SD (Severe)</text>
+                  </>
+                );
+              })()}
+            </g>
+          )}
+
+          {/* Child's Growth Line */}
+          {validRecords.length > 0 && getChildPath() !== "" && (
+            <path
+              d={getChildPath()}
+              fill="none"
+              stroke="url(#childLineGrad)"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              filter="drop-shadow(0px 2px 8px rgba(34, 211, 238, 0.45))"
+            />
+          )}
+
+          {/* Child's Interactive Growth Markers */}
+          {validRecords.map((r, idx) => {
+            const recKey = r.id || `idx-${idx}`;
+            const isSelected = inspectedRecord && (inspectedRecord.id || `idx-${validRecords.indexOf(inspectedRecord)}`) === recKey;
             const cx = getXPixel(r.ageInMonths);
             const cy = getYPixel(getVal(r));
             return (
-              <g key={`dot-${r.id || idx}`}>
-                {/* Glow ring around dot */}
-                <circle 
-                  cx={cx} 
-                  cy={cy} 
-                  r="9" 
-                  fill="url(#dotGlow)" 
+              <g
+                key={`dot-${recKey}`}
+                style={{ cursor: "pointer" }}
+                onMouseEnter={() => setSelectedRecordId(recKey)}
+                onClick={() => setSelectedRecordId(recKey)}
+              >
+                {isSelected && (
+                  <line
+                    x1={cx}
+                    y1={paddingTop}
+                    x2={cx}
+                    y2={height - paddingBottom}
+                    stroke="rgba(34, 211, 238, 0.35)"
+                    strokeWidth="1.5"
+                    strokeDasharray="3 3"
+                  />
+                )}
+                <circle cx={cx} cy={cy} r={isSelected ? 14 : 10} fill="url(#dotGlow)" />
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={isSelected ? 7 : 5.5}
+                  fill="#ffffff"
+                  stroke={isSelected ? "#22d3ee" : "#a78bfa"}
+                  strokeWidth="3"
                 />
-                {/* Outer stroke dot */}
-                <circle 
-                  cx={cx} 
-                  cy={cy} 
-                  r="5" 
-                  fill="#ffffff" 
-                  stroke="var(--primary)" 
-                  strokeWidth="2.5" 
+                <rect
+                  x={cx - 18}
+                  y={cy - 26}
+                  width="36"
+                  height="16"
+                  rx="4"
+                  fill="rgba(5, 6, 11, 0.88)"
+                  stroke="rgba(255,255,255,0.18)"
                 />
-                {/* Value text tag on hover or always */}
                 <text
                   x={cx}
-                  y={cy - 10}
-                  fill="var(--text-main)"
-                  fontSize="9"
+                  y={cy - 14}
+                  fill="#ffffff"
+                  fontSize="10.5"
                   fontFamily="var(--font-display)"
-                  fontWeight="bold"
+                  fontWeight="700"
                   textAnchor="middle"
                 >
                   {getVal(r).toFixed(1)}
@@ -267,54 +411,37 @@ export default function GrowthChart({ records, curve, indicator, sex }: GrowthCh
             );
           })}
 
-        {/* Axes Labels and Ticks */}
-        {/* X Axis Ticks */}
-        <g fill="var(--text-muted)" fontSize="9" fontFamily="var(--font-display)" textAnchor="middle">
-          {xGridTicks.map((tick) => (
-            <text 
-              key={`label-x-${tick}`}
-              x={getXPixel(tick)} 
-              y={height - paddingBottom + 16}
+          {/* X Axis Ticks */}
+          <g fill="#cbd5e1" fontSize="11" fontFamily="var(--font-display)" textAnchor="middle">
+            {xGridTicks.map((tick) => (
+              <text key={`label-x-${tick}`} x={getXPixel(tick)} y={height - paddingBottom + 18}>
+                {tick}m
+              </text>
+            ))}
+            <text
+              x={paddingLeft + (width - paddingLeft - paddingRight) / 2}
+              y={height - 10}
+              fontSize="12"
+              fontWeight="700"
+              fill="#94a3b8"
             >
-              {tick}m
+              Age in Months ({minX}m – {maxX}m)
             </text>
-          ))}
-          {/* Axis Label */}
-          <text 
-            x={paddingLeft + (width - paddingLeft - paddingRight) / 2} 
-            y={height - 6} 
-            fontSize="10" 
-            fontWeight="bold" 
-            fill="var(--text-dim)"
-          >
-            Age in Months
-          </text>
-        </g>
+          </g>
 
-        {/* Y Axis Ticks */}
-        <g fill="var(--text-muted)" fontSize="9" fontFamily="var(--font-display)" textAnchor="end">
-          {yGridTicks.map((tick) => (
-            <text 
-              key={`label-y-${tick}`}
-              x={paddingLeft - 8} 
-              y={getYPixel(tick) + 3}
-            >
-              {tick.toFixed(0)}
+          {/* Y Axis Ticks */}
+          <g fill="#cbd5e1" fontSize="11" fontFamily="var(--font-display)" textAnchor="end">
+            {yGridTicks.map((tick) => (
+              <text key={`label-y-${tick}`} x={paddingLeft - 10} y={getYPixel(tick) + 4}>
+                {tick.toFixed(0)}
+              </text>
+            ))}
+            <text x={14} y={paddingTop - 12} fontSize="12" fontWeight="700" fill="#cbd5e1" textAnchor="start">
+              {info.yLabel}
             </text>
-          ))}
-          {/* Axis Label */}
-          <text 
-            x={10} 
-            y={paddingTop - 10} 
-            fontSize="10" 
-            fontWeight="bold" 
-            fill="var(--text-dim)" 
-            textAnchor="start"
-          >
-            {yLabel}
-          </text>
-        </g>
-      </svg>
+          </g>
+        </svg>
+      </div>
     </div>
   );
 }

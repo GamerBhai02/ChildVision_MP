@@ -39,9 +39,11 @@ export async function POST(request: Request) {
 
     const genAI = new GoogleGenerativeAI(apiKey);
     const model = genAI.getGenerativeModel({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       generationConfig: {
-        responseMimeType: "application/json"
+        responseMimeType: "application/json",
+        temperature: 0.3,
+        maxOutputTokens: 1200
       }
     });
 
@@ -107,18 +109,24 @@ Instructions:
 
 Ensure the response is valid JSON and contains only the requested fields.`;
 
-    const result = await model.generateContent(prompt);
-    const textResponse = result.response.text();
-    const parsed = JSON.parse(textResponse);
+    try {
+      const result = await model.generateContent(prompt);
+      const textResponse = result.response.text();
+      const parsed = JSON.parse(textResponse);
 
-    return NextResponse.json({
-      summary: parsed.summary,
-      status: parsed.status,
-      recommendations: parsed.recommendations,
-      recipes: parsed.recipes,
-      timestamp: new Date().toISOString(),
-      model: "gemini-2.5-flash"
-    });
+      return NextResponse.json({
+        summary: parsed.summary,
+        status: parsed.status,
+        recommendations: parsed.recommendations,
+        recipes: parsed.recipes,
+        timestamp: new Date().toISOString(),
+        model: "gemini-2.0-flash"
+      });
+    } catch (aiError) {
+      console.warn("Gemini 2.0 Flash nutrition failed, using clinical fallback:", aiError);
+      const fallback = generateFallbackNutritionAnalysis(name, sex, ageMonths, latestGrowth, latestMeal, latestEyelid);
+      return NextResponse.json(fallback);
+    }
 
   } catch (error) {
     console.error("AI Nutrition Coach API error:", error);
