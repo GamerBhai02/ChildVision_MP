@@ -61,6 +61,7 @@ import GrowthChart from "./GrowthChart";
 import Module3BehaviorEdu from "./Module3BehaviorEdu";
 import Module4SafetyEdu from "./Module4SafetyEdu";
 import { Module1VisualGuide, Module2VisualGuide } from "./Module1And2VisualGuides";
+import PediatricianReportModal from "./PediatricianReportModal";
 
 const compressImage = (file: File, maxW: number = 800, maxH: number = 800): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -112,6 +113,7 @@ export default function DashboardPage() {
   const [sessionUser, setSessionUser] = useState<any>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [childAgeMonths, setChildAgeMonths] = useState<number>(0);
+  const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<{ show: boolean; msg: string; type: "success" | "info" }>({
     show: false,
     msg: "",
@@ -851,13 +853,10 @@ export default function DashboardPage() {
                 </div>
                 <button 
                   className="btn btn-primary"
-                  onClick={() => {
-                    showToastMessage("Opening print-ready pediatric summary...", "success");
-                    if (typeof window !== "undefined") window.print();
-                  }}
+                  onClick={() => setReportModalOpen(true)}
                   id="dashboard-pdf-export"
                 >
-                  <FileDown size={16} /> Print / Export Summary
+                  <FileDown size={16} /> Pediatrician Report
                 </button>
               </div>
 
@@ -1634,7 +1633,7 @@ export default function DashboardPage() {
                 )}
               </div>
 
-              <Module1VisualGuide />
+              <Module1VisualGuide records={growthRecords} />
 
             </div>
           )}
@@ -2215,6 +2214,20 @@ export default function DashboardPage() {
 
         </div>
       </main>
+
+      <PediatricianReportModal
+        isOpen={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        childName={sessionUser?.childName || "Child"}
+        parentName={sessionUser?.parentName || "Parent"}
+        sex={sessionUser?.childGender || "male"}
+        ageMonths={childAgeMonths}
+        latestRecord={latestRecord}
+        eyelidRecords={eyelidRecords}
+        mealRecords={mealRecords}
+        wellnessScore={wellnessScore}
+        wellnessLabel={wellnessLabel}
+      />
     </div>
   );
 }

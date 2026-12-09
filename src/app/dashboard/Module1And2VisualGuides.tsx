@@ -1,8 +1,9 @@
 "use client";
 
-import { Ruler, Sparkles, Utensils, ShieldCheck, Info } from "lucide-react";
+import { Ruler, Sparkles, Utensils, Info, TrendingUp, AlertTriangle, Eye } from "lucide-react";
+import { GrowthRecord } from "@/lib/growth";
 
-export function Module1VisualGuide() {
+export function Module1VisualGuide({ records = [] }: { records?: GrowthRecord[] }) {
   const zBands = [
     { range: "Z < -3.0", label: "Severe Stunting / Wasting", color: "#ef4444", bg: "rgba(239,68,68,0.12)" },
     { range: "-3.0 ≤ Z < -2.0", label: "Moderate Deficit (Monitor)", color: "#f59e0b", bg: "rgba(245,158,11,0.12)" },
@@ -16,20 +17,91 @@ export function Module1VisualGuide() {
     { age: "5 Years Old", ratio: "1 : 6 (16.7%)", note: "Approaching childhood proportions" },
   ];
 
+  // Compute longitudinal growth velocity when >= 2 records exist
+  const sorted = [...records].sort(
+    (a, b) => new Date(a.dateOfMeasurement).getTime() - new Date(b.dateOfMeasurement).getTime()
+  );
+  let velocityCard: {
+    heightRate: string;
+    weightRate: string;
+    monthsSpan: number;
+    isSlow: boolean;
+  } | null = null;
+
+  if (sorted.length >= 2) {
+    const prev = sorted[sorted.length - 2];
+    const curr = sorted[sorted.length - 1];
+    const diffMonths = Math.max(
+      0.5,
+      (new Date(curr.dateOfMeasurement).getTime() - new Date(prev.dateOfMeasurement).getTime()) /
+        (1000 * 60 * 60 * 24 * 30.4375)
+    );
+    const hRate = (curr.height - prev.height) / diffMonths;
+    const wRate = (curr.weight - prev.weight) / diffMonths;
+    velocityCard = {
+      heightRate: hRate.toFixed(2),
+      weightRate: wRate.toFixed(2),
+      monthsSpan: Number(diffMonths.toFixed(1)),
+      isSlow: hRate < 0.25 && curr.ageInMonths < 36,
+    };
+  }
+
   return (
     <div className="glass-panel" style={{ borderRadius: "18px", padding: "1.75rem", display: "flex", flexDirection: "column", gap: "1.25rem" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
           <Ruler size={20} style={{ color: "#a78bfa" }} />
           <div>
-            <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>WHO Z-Score &amp; Body Proportion Reference</h3>
+            <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>WHO Z-Score, Velocity &amp; Body Proportion Reference</h3>
             <p style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-              Visual guide to understanding Z-scores, head-to-body ratios, and healthy growth velocity.
+              Visual guide to understanding Z-scores, head-to-body ratios, and longitudinal growth velocity.
             </p>
           </div>
         </div>
         <span className="tech-pill">WHO MGRS 0–60m</span>
       </div>
+
+      {/* Longitudinal Growth Velocity Indicator */}
+      {velocityCard && (
+        <div
+          style={{
+            padding: "0.95rem 1.15rem",
+            borderRadius: "12px",
+            background: velocityCard.isSlow ? "rgba(245,158,11,0.12)" : "rgba(16,185,129,0.1)",
+            border: `1px solid ${velocityCard.isSlow ? "rgba(245,158,11,0.4)" : "rgba(16,185,129,0.35)"}`,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "0.75rem",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+            {velocityCard.isSlow ? (
+              <AlertTriangle size={18} style={{ color: "#fcd34d" }} />
+            ) : (
+              <TrendingUp size={18} style={{ color: "#6ee7b7" }} />
+            )}
+            <div>
+              <div style={{ fontSize: "0.88rem", fontWeight: 700 }}>
+                Recent Growth Velocity ({velocityCard.monthsSpan} mo interval)
+              </div>
+              <div style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                Height: <strong>{velocityCard.heightRate} cm/mo</strong> • Weight: <strong>{velocityCard.weightRate} kg/mo</strong>
+              </div>
+            </div>
+          </div>
+          <span
+            style={{
+              fontSize: "0.76rem",
+              fontWeight: 700,
+              color: velocityCard.isSlow ? "#fcd34d" : "#6ee7b7",
+            }}
+          >
+            {velocityCard.isSlow ? "Slow Velocity — Monitor Closely" : "Healthy Positive Velocity"}
+          </span>
+        </div>
+      )}
 
       {/* Z-Score Bands */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "0.75rem" }}>
@@ -98,15 +170,22 @@ export function Module2VisualGuide() {
     { color: "#ef4444", bg: "rgba(239,68,68,0.12)", range: "MUAC < 11.5 cm", status: "Red • Severe Acute (SAM)" },
   ];
 
+  const visualSigns = [
+    { sign: "👁️ Lower Eyelid Pallor", deficiency: "Iron / Anaemia", note: "Pale inner eyelid instead of healthy pink-red." },
+    { sign: "😊 Cheek / Ankle Puffiness", deficiency: "Protein (Oedema)", note: "Swelling around cheeks or feet indicates protein gap." },
+    { sign: "✨ Dry / Spotted Sclera", deficiency: "Vitamin A", note: "Dullness or white foamy patches (Bitot's spots) on eyes." },
+    { sign: "💇 Brittle / Discolored Hair", deficiency: "Severe Malnutrition", note: "Thin, easily pluckable hair or reddish 'flag sign'." },
+  ];
+
   return (
     <div className="glass-panel" style={{ borderRadius: "18px", padding: "1.75rem", display: "flex", flexDirection: "column", gap: "1.25rem", marginTop: "1.5rem" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
           <Utensils size={20} style={{ color: "#22d3ee" }} />
           <div>
-            <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>WHO Dietary Diversity (MDD) &amp; MUAC Visual Guide</h3>
+            <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>WHO Dietary Diversity (MDD), MUAC &amp; Deficiency Signs</h3>
             <p style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-              Aim for at least 5 of the 8 WHO food groups daily to prevent iron, protein, and Vitamin A gaps.
+              Aim for at least 5 of the 8 WHO food groups daily and watch for early visual deficiency cues.
             </p>
           </div>
         </div>
@@ -153,6 +232,30 @@ export function Module2VisualGuide() {
             <div style={{ fontSize: "0.85rem", fontWeight: 600, marginTop: "0.2rem" }}>{mz.status}</div>
           </div>
         ))}
+      </div>
+
+      {/* Visual Deficiency Spotter */}
+      <div>
+        <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: "0.6rem", display: "flex", alignItems: "center", gap: "0.4rem" }}>
+          <Eye size={15} style={{ color: "#22d3ee" }} /> Clinical Visual Deficiency Spotter
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
+          {visualSigns.map((vs) => (
+            <div
+              key={vs.sign}
+              style={{
+                padding: "0.85rem 1rem",
+                borderRadius: "12px",
+                background: "rgba(255,255,255,0.02)",
+                border: "1px solid var(--border-light)",
+              }}
+            >
+              <div style={{ fontSize: "0.86rem", fontWeight: 700 }}>{vs.sign}</div>
+              <div style={{ fontSize: "0.75rem", color: "#22d3ee", fontWeight: 700, marginTop: "0.15rem" }}>{vs.deficiency}</div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: "0.2rem" }}>{vs.note}</div>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div style={{ fontSize: "0.82rem", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
