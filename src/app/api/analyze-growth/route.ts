@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import { GrowthRecord } from "@/lib/growth";
+import { generateGeminiJson, getGeminiApiKey } from "@/lib/gemini";
 
 export async function POST(request: Request) {
   try {
@@ -26,25 +26,11 @@ export async function POST(request: Request) {
     const latest = sorted[sorted.length - 1];
 
     // Check for Gemini API key
-    const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-
-    if (!apiKey) {
+    if (!getGeminiApiKey()) {
       console.warn("GEMINI_API_KEY is not configured. Utilizing simulated clinical fallback.");
-      // Generate highly detailed simulated pediatric evaluation based on actual WHO Z-score limits and visual indicators
       const fallbackAnalysis = generateFallbackClinicalAnalysis(name, sex, ageMonths, sorted, latest, !!imageBase64);
       return NextResponse.json(fallbackAnalysis);
     }
-
-    // Initialize Gemini Client with fast, reliable gemini-2.0-flash
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ 
-      model: "gemini-2.0-flash",
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.3,
-        maxOutputTokens: 1024
-      }
-    });
 
     // Format a context-rich prompt detailing the longitudinal tracking
     const historyText = sorted
@@ -111,22 +97,21 @@ Ensure the response is valid JSON and contains only the requested fields.`;
     }
 
     try {
-      const result = await model.generateContent({
-        contents: [{ role: "user", parts: promptParts.map(part => typeof part === 'string' ? { text: part } : part) }]
-      });
-
-      const textResponse = result.response.text();
-      const parsed = JSON.parse(textResponse);
+      const { data: parsed, model } = await generateGeminiJson<{
+        summary: string;
+        status: string;
+        recommendations: string[];
+      }>(promptParts, 1024);
 
       return NextResponse.json({
         summary: parsed.summary,
         status: parsed.status,
         recommendations: parsed.recommendations,
         timestamp: new Date().toISOString(),
-        model: "gemini-2.0-flash"
+        model
       });
     } catch (aiError) {
-      console.warn("Gemini 2.0 Flash failed, falling back to clinical engine:", aiError);
+      console.warn("Gemini free-tier models failed, falling back to clinical engine:", aiError);
       const fallbackAnalysis = generateFallbackClinicalAnalysis(name, sex, ageMonths, sorted, latest, !!imageBase64);
       return NextResponse.json(fallbackAnalysis);
     }

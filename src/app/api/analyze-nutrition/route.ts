@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import { GrowthRecord } from "@/lib/growth";
 import { MealRecord, EyelidRecord } from "@/lib/nutrition";
+import { generateGeminiJson, getGeminiApiKey } from "@/lib/gemini";
 
 export async function POST(request: Request) {
   try {
@@ -29,23 +29,11 @@ export async function POST(request: Request) {
       ? [...eyelidRecords].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())[eyelidRecords.length - 1]
       : null;
 
-    const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-
-    if (!apiKey) {
+    if (!getGeminiApiKey()) {
       console.warn("GEMINI_API_KEY not configured. Executing simulated nutrition engine.");
       const fallback = generateFallbackNutritionAnalysis(name, sex, ageMonths, latestGrowth, latestMeal, latestEyelid);
       return NextResponse.json(fallback);
     }
-
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-      model: "gemini-2.0-flash",
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.3,
-        maxOutputTokens: 1200
-      }
-    });
 
     // Format historical inputs for context
     const dietHistoryText = mealRecords
@@ -110,9 +98,12 @@ Instructions:
 Ensure the response is valid JSON and contains only the requested fields.`;
 
     try {
-      const result = await model.generateContent(prompt);
-      const textResponse = result.response.text();
-      const parsed = JSON.parse(textResponse);
+      const { data: parsed, model } = await generateGeminiJson<{
+        summary: string;
+        status: string;
+        recommendations: string[];
+        recipes: { name: string; ingredients: string; instructions: string }[];
+      }>([prompt], 1200);
 
       return NextResponse.json({
         summary: parsed.summary,
@@ -120,10 +111,10 @@ Ensure the response is valid JSON and contains only the requested fields.`;
         recommendations: parsed.recommendations,
         recipes: parsed.recipes,
         timestamp: new Date().toISOString(),
-        model: "gemini-2.0-flash"
+        model
       });
     } catch (aiError) {
-      console.warn("Gemini 2.0 Flash nutrition failed, using clinical fallback:", aiError);
+      console.warn("Gemini nutrition failed, using clinical fallback:", aiError);
       const fallback = generateFallbackNutritionAnalysis(name, sex, ageMonths, latestGrowth, latestMeal, latestEyelid);
       return NextResponse.json(fallback);
     }
