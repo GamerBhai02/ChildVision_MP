@@ -1,6 +1,10 @@
 import { GoogleGenerativeAI, Part } from "@google/generative-ai";
 
-const FREE_TIER_MODELS = ["gemini-2.0-flash-lite", "gemini-2.0-flash"] as const;
+const FREE_TIER_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+  "gemini-3.1-flash-lite",
+] as const;
 
 export function getGeminiApiKey(): string | undefined {
   return process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
